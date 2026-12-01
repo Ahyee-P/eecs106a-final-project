@@ -1,0 +1,49 @@
+# Move one ball from from_hole to to_hole. The only motion interface the game layer uses.
+
+uint8 CONTROLLER_DEFAULT=0   # use the config flag (MPC by default)
+uint8 CONTROLLER_BASELINE=1  # MoveIt Cartesian descend/lift
+uint8 CONTROLLER_MPC=2
+
+uint8 from_hole
+uint8 to_hole
+uint8 controller
+bool verify_with_scan        # re-scan from/to holes afterwards
+---
+int32 OK=0
+int32 INVALID_HOLE=1
+int32 SOURCE_EMPTY=2         # only detectable when verify_with_scan / pre-check is on
+int32 TARGET_OCCUPIED=3
+int32 NOT_REGISTERED=4
+int32 IK_FAILED=5
+int32 PLAN_FAILED=6
+int32 EXECUTION_FAILED=7
+int32 GRIPPER_FAILED=8
+int32 GRASP_FAILED=9         # nothing in the jaws after closing (after retries)
+int32 BALL_DROPPED=10
+int32 PLACE_VERIFY_FAILED=11
+int32 MPC_ABORTED=12         # MPC safety layer stopped; no automatic fallback mid-segment
+int32 SAFETY_STOP=13
+int32 CANCELLED=14
+
+int32 error_code
+string message
+bool robot_holding_ball      # true if the move ended with a ball still in the gripper
+float32 duration_s
+cc_interfaces/SegmentMetrics[] segments
+---
+uint8 STAGE_CHECKS=0
+uint8 STAGE_OPEN_GRIPPER=1
+uint8 STAGE_TRANSIT_TO_PICK=2
+uint8 STAGE_DESCEND_TO_GRASP=3
+uint8 STAGE_CLOSE_GRIPPER=4
+uint8 STAGE_LIFT_OUT=5
+uint8 STAGE_TRANSIT_TO_PLACE=6
+uint8 STAGE_DESCEND_TO_RELEASE=7
+uint8 STAGE_OPEN_TO_RELEASE=8
+uint8 STAGE_RETREAT=9
+uint8 STAGE_RETURN=10
+uint8 STAGE_VERIFY=11
+
+uint8 stage
+string stage_name
+uint8 attempt                # grasp attempt number (retries with an offset)

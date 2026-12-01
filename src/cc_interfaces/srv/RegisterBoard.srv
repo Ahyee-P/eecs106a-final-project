@@ -1,0 +1,8 @@
+# (Re)estimate the board pose from the ArUco tags and optionally lock it.
+
+uint8 num_frames            # 0 = default from config
+bool lock                   # freeze the estimate afterwards (board static)
+---
+bool success
+string message
+cc_interfaces/RegistrationStatus status

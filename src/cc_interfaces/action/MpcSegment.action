@@ -1,0 +1,34 @@
+# One constrained-MPC precision segment above a hole. Called only by MoveBall.
+# The MPC node switches to forward_velocity_controller on start and back to
+# scaled_joint_trajectory_controller (after commanding zero velocity) on every exit.
+
+uint8 DESCEND_TO_GRASP=0     # handoff height -> grasp height, gripper open
+uint8 LIFT_OUT=1             # grasp height -> handoff height, ball held
+uint8 DESCEND_TO_RELEASE=2   # handoff height -> release height, ball held
+uint8 RETREAT=3              # release height -> handoff height, gripper open
+
+uint8 segment
+uint8 hole_id
+float32 jaw_yaw_deg          # board-frame jaw axis (from board_geometry.yaml)
+float32 max_duration_s       # 0 = config default
+---
+int32 OK=0
+int32 NOT_AT_START=1         # TCP not within tolerance of the segment start pose
+int32 CONTROLLER_SWITCH_FAILED=2
+int32 SOLVER_FAILED=3
+int32 DEADLINE_MISSED=4
+int32 STALE_JOINT_STATES=5
+int32 CONSTRAINT_VIOLATION=6
+int32 TRACKING_ERROR=7
+int32 TIMEOUT=8
+int32 CANCELLED=9
+int32 NOT_REGISTERED=10
+
+int32 error_code
+string message
+cc_interfaces/SegmentMetrics metrics
+---
+float32 tip_height_m
+float32 lateral_deviation_m
+float32 solve_time_ms
+bool slack_active

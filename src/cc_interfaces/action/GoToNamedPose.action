@@ -1,0 +1,9 @@
+# Move to a named joint configuration from config (e.g. "home", "scan_center").
+
+string name
+float32 velocity_scaling     # 0 = config default
+---
+bool success
+string message
+---
+float32 progress

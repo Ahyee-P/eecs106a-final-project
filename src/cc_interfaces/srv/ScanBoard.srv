@@ -1,0 +1,8 @@
+# Classify every hole. Moves the arm to the scan pose(s) first unless already there.
+
+uint8 num_frames            # images to fuse per scan pose; 0 = default from config
+bool refresh_registration   # re-estimate the board pose before classifying
+---
+bool success
+string message
+cc_interfaces/BoardState state
