@@ -1,0 +1,23 @@
+# End effector: Robotiq Hand-E with the stock lab fingers.
+
+model: Robotiq Hand-E
+stroke_m: 0.050                         # max opening, manufacturer spec (not measured)
+finger_width_m: 0.021                   # across the jaw axis (team-provided)
+finger_thickness_m: 0.010               # TODO(measure) along the jaw axis at the fingertip
+finger_free_length_m: null              # TODO(measure) fingertip -> underside of the gripper body
+flange_to_tip_m: 0.160                  # TODO(measure) tool0 -> fingertip plane; value is GRIPPER_LENGTH from lab5
+pad_friction_coefficient: 0.3           # TODO(measure/assume) pad vs glass; 0.3 is conservative for hard pads
+
+interface:
+  # The labs only use a std_srvs/Trigger toggle. Our gripper node (Phase 2) will wrap it as
+  # control_msgs/action/GripperCommand and add explicit position/force if the driver allows.
+  toggle_service: /toggle_gripper
+  explicit_command: unknown             # TODO(check in lab) does the Hand-E driver accept width/force?
+  position_feedback: unknown            # TODO(check in lab) is the jaw position reported?
+
+unverified:
+  - finger_thickness_m
+  - finger_free_length_m
+  - flange_to_tip_m
+  - pad_friction_coefficient
+  - interface

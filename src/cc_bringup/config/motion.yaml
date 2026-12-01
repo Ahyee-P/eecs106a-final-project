@@ -1,0 +1,22 @@
+# Grasp parameters, safety margins and motion heights. Heights are FINGERTIP (TCP) z in the
+# board frame, i.e. above the top surface of the wood. Tune in Phase 4.
+
+grasp:
+  open_clearance_per_side_m: 0.004      # gap between each open finger and the ball while descending
+  grasp_tip_height_m: 0.0070            # fingertip z when closing (ball equator is ~9.4 mm)
+  release_drop_m: 0.0020                # release with the ball centre this far above its rest height
+
+margins:
+  tip_above_lip_m: 0.002                # floor constraint: fingertips never below lip top + this
+  corridor_vs_target_ball_m: 0.001
+  corridor_vs_neighbours_m: 0.001
+  corridor_vs_capture_m: 0.005
+  body_clearance_above_balls_m: 0.005   # gripper body vs neighbouring ball tops at grasp height
+  handoff_clearance_above_balls_m: 0.020
+  transit_clearance_above_balls_m: 0.050
+
+heights:
+  mpc_handoff_tip_height_m: 0.060       # MoveIt transit ends / MPC takes over above the hole here
+  safe_transit_tip_height_m: 0.120      # gross transit height between holes
+
+unverified: []

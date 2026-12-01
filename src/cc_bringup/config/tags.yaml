@@ -1,0 +1,20 @@
+# ArUco tags on the board. ALL VALUES ARE PLACEHOLDERS until the tags are printed.
+#
+# slot = number of engraved index dots next to the tag square in the DXF.
+#   slot 1 defines the board +x axis.
+# rotation_deg: tag frame is z up, +y pointing radially OUT of the board (toward the edge),
+#   x = y cross z. Mount each printed marker with its top edge toward the board edge and leave
+#   rotation_deg = 0; otherwise put the marker's rotation about z here.
+
+aruco_dictionary: DICT_5X5_250          # TODO(confirm) placeholder = lab default
+marker_length_m: 0.060                  # TODO(confirm) side of the BLACK border; placeholder = engraved square
+
+slots:
+  - {slot: 1, id: 0, rotation_deg: 0.0} # TODO(confirm) id
+  - {slot: 2, id: 1, rotation_deg: 0.0} # TODO(confirm) id
+  - {slot: 3, id: 2, rotation_deg: 0.0} # TODO(confirm) id
+
+unverified:
+  - aruco_dictionary
+  - marker_length_m
+  - slots

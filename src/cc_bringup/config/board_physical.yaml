@@ -1,0 +1,33 @@
+# Physical board, insert and ball. Input to the board_geometry.yaml generator.
+# Keys listed under `unverified` are placeholders / nominal values still to be measured.
+
+dxf:
+  path: board_single_layer.dxf          # relative to the repo root; source of truth for the hole layout
+  layers: {holes: CUT_HOLES, outline: CUT_OUTLINE, tags: ENGRAVE_TAG_MARKS}
+  tolerance_mm: 0.01                    # geometry checks (pitch, symmetry, squares)
+
+expected:
+  num_holes: 121
+  num_tags: 3
+
+wood:
+  material: plywood                     # cut from a 1/4" x 24" x 48" sheet
+  thickness_m: 0.00635                  # TODO(measure): nominal 1/4"; real "1/4 in" plywood is often 5.2-6.0 mm
+
+insert:                                 # 3D-printed conical divot, press fit, printed black
+  base_cylinder_diameter_in: 1.19       # sits in the 30.0 mm hole
+  base_cylinder_height_in: 0.21
+  lip_diameter_in: 1.26                 # rests on the top surface of the wood
+  lip_height_in: 0.14
+  cone_rim_diameter_in: 1.20            # cone opening at the top of the lip
+  cone_depth_in: 0.35                   # apex at the bottom face of the insert (intentional)
+  color: black
+  material: unknown                     # TODO(confirm) printed plastic, affects friction only
+
+ball:
+  diameter_in: 1.0                      # solid glass
+  colors: [black, red, yellow, green, blue, white]
+  count_per_color: 10
+
+unverified:
+  - wood.thickness_m
