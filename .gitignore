@@ -1,0 +1,13 @@
+# colcon
+build/
+install/
+log/
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+# data recorded on the robot (keep out of git; store on the shared drive)
+bags/
+*.db3
+*.mcap
