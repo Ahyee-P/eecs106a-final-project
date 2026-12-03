@@ -1,0 +1,55 @@
+# Ball layouts used to record LABELLED perception data (Phase 2 / Phase 6 ground truth).
+# Expand / print with:  ros2 run cc_tools layouts --list | --show NAME [--ids] | --moves NAME
+# "empty" and "start" are built in. Each layout below starts from `base` and applies, in order:
+#   moves: [[from, to], ...]   place: {hole: colour}   remove: [holes]   random_moves: n (seeded)
+# Changing anything here changes the ground truth of FUTURE recordings only; never edit a layout
+# that has already been recorded - add a new one instead.
+
+colours: [black, white, red, yellow, green, blue]
+balls_per_colour: 10
+
+# Which colour starts in which star point (board frame: tri_090 = +y point, tri_270 = -y).
+# Black and white sit in adjacent points so mixed layouts put them next to each other.
+start_colours:
+  tri_090: black
+  tri_030: white
+  tri_330: red
+  tri_270: yellow
+  tri_210: green
+  tri_150: blue
+
+layouts:
+  - name: hard_cases
+    base: empty
+    note: ball with 6 occupied neighbours (60); empty hole with 6 occupied neighbours (42); isolated K/W at the edge
+    place:
+      60: black
+      61: white
+      51: red
+      50: yellow
+      59: green
+      69: blue
+      70: black
+      43: black
+      31: white
+      30: red
+      41: yellow
+      52: green
+      53: blue
+      64: black
+      56: white
+  - name: mixed_1
+    base: start
+    random_moves: 12
+    seed: 1
+    note: 12 balls (2 per colour) moved into the centre
+  - name: mixed_2
+    base: mixed_1
+    random_moves: 12
+    seed: 2
+    note: 12 more moves from mixed_1
+  - name: mixed_3
+    base: mixed_2
+    random_moves: 18
+    seed: 3
+    note: 18 more moves from mixed_2 (dense centre)
