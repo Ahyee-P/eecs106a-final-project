@@ -61,7 +61,7 @@ world
 | `/cc/mpc_segment` (`MpcSegment`) | action | mpc_controller | MoveBall only | one precision segment: DESCEND_TO_GRASP, LIFT_OUT, DESCEND_TO_RELEASE, RETREAT |
 | `/cc/go_to_named_pose` (`GoToNamedPose`) | action | move_ball | orchestrator, CLI | home, scan poses |
 | `/cc/safety_stop` (`std_srvs/Trigger`) | srv | move_ball (+ mpc_controller) | anyone | cancel all goals, zero velocity, switch to trajectory controller, hold |
-| `/cc/gripper` (`control_msgs/GripperCommand`) | action | gripper | MoveBall | open/close to a width (wraps `/toggle_gripper` until an explicit interface is confirmed) |
+| `/cc/gripper` (`control_msgs/GripperCommand`) | action | gripper | MoveBall | open/close (wraps `/toggle_gripper`; Session 1 confirmed toggle-only, no width/force and no feedback, so the wrapper tracks the state itself; the requested width is ignored) |
 
 One generic `MpcSegment` action replaces three separate actions: the four segments share the
 same model, constraints, safety layer and metrics; only the start/goal heights and gripper state
@@ -83,7 +83,7 @@ OPEN_GRIPPER      to open_width (33.4 mm)
 TRANSIT_TO_PICK   MoveIt (scaled JTC): above from_hole at safe_transit_tip, jaw yaw from config,
                   then straight down to mpc_handoff_tip
 DESCEND_TO_GRASP  MPC segment (or baseline Cartesian) → grasp_tip           ┐ precision
-CLOSE_GRIPPER     close; check width if reported (empty jaws → retry w/ offset) │ phases,
+CLOSE_GRIPPER     close (no width feedback: grasp is confirmed by VERIFY)  │ phases,
 LIFT_OUT          MPC segment → mpc_handoff_tip                              │ corridor
 TRANSIT_TO_PLACE  MoveIt: safe_transit_tip above to_hole → mpc_handoff_tip   │ r_corridor
 DESCEND_TO_RELEASE MPC segment → release_tip                                 │ and floor
@@ -118,9 +118,12 @@ fallback — the arm is in an unknown state near the balls); the orchestrator de
   1.2 ms mean / 4.8 ms worst solve on a laptop). The forward velocity controller holds the last
   command between MPC ticks, so the watchdog zeroes the command if a tick is late
   (> 1.5 dt) or `/joint_states` is older than 2 dt.
-* **To verify in Session 1:** switch latency, actual `/joint_states` rate and latency, whether
-  the pendant speed slider scales velocity-controller commands, and behaviour of a tiny
-  single-joint velocity command.
+* **Session 1 results** ([session1_results.md](session1_results.md)): switching takes ~20 ms,
+  `/joint_states` runs at 500 Hz with ~1 ms age, and command → motion latency is ~10 ms (50 %
+  response). **Velocity commands are scaled by the robot's speed scaling** (pendant slider ×
+  safety): gain 0.20 at 20 %, 1.00 at 100 %. `mpc_controller` must check
+  `/speed_scaling_state_broadcaster/speed_scaling` == 100 before switching in, and abort if it
+  drops while streaming.
 
 ## 6. Camera
 
@@ -135,6 +138,8 @@ Wrist mount (decided; same lab mount). Recommended use:
   before a scan or (stretch goal) just before final descent.
 * Black inserts: black balls vs empty divots cannot rely on colour; depth (ball top 18.5 mm above
   the lip) is the primary occupancy cue — characterise D435i depth on glass in Session 1 data.
+* **Session 1:** the single high pose `scan_full` (tool0 ~0.8 m above the wood) sees all 3 tags
+  and all 121 holes, so the three-pose fallback is not needed. All labelled bags use it.
 
 ## 7. Board placement (to confirm with MoveIt in Phase 4)
 
@@ -142,6 +147,12 @@ Kinematic reach with the tool pointing down is about ρ ∈ [0.15, 0.90] m from 
 Put a **star valley toward the robot**: e.g. board +x (slot-1 tag) pointing directly away from
 the base, board centre ≈ 0.49 m from the base axis. All holes are then at ρ ∈ [0.263, 0.787] m
 (~11 cm margin each side). With a star point toward the robot the margin drops to ~5 cm.
+
+**Session 1 placement** (`board_placement.yaml`, from `touch_board`, 3.6 mm RMS): centre at
+(0.009, 0.512) m in `base_link`, yaw 88.9° (slot-1 tag pointing away from the robot), wood top
+at z = −0.208 m. Holes are at ρ ∈ [0.283, 0.809] m: ~2 cm farther out than planned, still
+~9 cm inside the reach limit. The outline is taped on the table.
+
 
 ## 8. Configuration reference (`src/cc_bringup/config/`)
 
@@ -151,7 +162,7 @@ the base, board centre ≈ 0.49 m from the base axis. All holes are then at ρ �
 | `tags.yaml` | ArUco dictionary, marker length, id per slot, rotation (**all placeholders**) |
 | `gripper.yaml` | Hand-E stroke, finger width/thickness/length, flange-to-tip, friction, interface |
 | `motion.yaml` | grasp clearance and heights, safety margins, handoff/transit heights |
-| `board_geometry.yaml` | **generated** — never edit; `python -m cc_board.generate` |
+| `board_geometry.yaml` | **generated** — never edit; `python3 -m cc_board.generate` |
 
 Placeholders are listed in each file's `unverified:` key and copied into
 `board_geometry.yaml → meta.unverified_inputs`, so nothing silently depends on a guessed value.

@@ -1,7 +1,8 @@
 # User guide: what to run, where, and why
 
 This guide covers everything that exists so far (Phases 0–2). It will grow as later phases add
-nodes. For the robot-session timeline, see [session1_checklist.md](session1_checklist.md).
+nodes. For the robot-session timeline, see [session1_checklist.md](session1_checklist.md); for
+what Session 1 measured and what is still open, see [session1_results.md](session1_results.md).
 
 ## 0. Conventions
 
@@ -23,6 +24,17 @@ nodes. For the robot-session timeline, see [session1_checklist.md](session1_chec
 * Stop things with **Ctrl+C**, never Ctrl+Z (Ctrl+Z leaves the process running).
 * Recordings and reports go to `WS/bags/<session>/` (git-ignored, large). Copy them to the
   shared drive at the end of the session.
+* Use **`python3`** and **`pip3`**: the lab computer has no `python` command.
+
+### Reference pictures
+
+| File | Shows |
+|---|---|
+| [board_hole_map.svg](board_hole_map.svg) | Every hole id, viewed from above, with the `touch_board` holes and the tags (by number of dots) |
+| [layouts/](layouts/) | One picture per ball layout (`start`, `hard_cases`, `mixed_1..3`), with the moves from the previous layout numbered |
+
+Regenerate them with `python3 docs/make_figures.py` after changing the DXF, the board config or
+`session_layouts.yaml`.
 
 ## 1. One-time setup (lab computer)
 
@@ -45,12 +57,13 @@ Run from the **repo root**.
 
 | Command | Purpose |
 |---|---|
-| `pip install ezdxf numpy pyyaml scipy pytest` | Python deps for the generator and tests |
-| `cd src/cc_board && python -m cc_board.generate` | Regenerate `board_geometry.yaml` after editing the DXF or `tags.yaml`/`gripper.yaml`/`motion.yaml`/`board_physical.yaml` |
-| `cd src/cc_board && python -m cc_board.generate --check` | Fail if `board_geometry.yaml` is stale |
-| `python -m pytest src/cc_board/test src/cc_tools/test` | All pure-logic unit tests |
-| `PYTHONPATH=src/cc_tools:src/cc_board python -m cc_tools.layouts --show mixed_1 --ids` | Print a ball layout (Windows: use `;` instead of `:` in PYTHONPATH) |
-| `PYTHONPATH=... python -m cc_tools.handeye --from-samples bags/session1/handeye_samples_<t>.yaml` | Recompute the hand-eye calibration from saved samples |
+| `pip3 install --user ezdxf numpy pyyaml scipy pytest` | Python deps for the generator and tests (`ezdxf` is not in the lab container by default) |
+| `cd src/cc_board && python3 -m cc_board.generate` | Regenerate `board_geometry.yaml` after editing the DXF or `tags.yaml`/`gripper.yaml`/`motion.yaml`/`board_physical.yaml` |
+| `cd src/cc_board && python3 -m cc_board.generate --check` | Fail if `board_geometry.yaml` is stale |
+| `python3 -m pytest src/cc_board/test` then `python3 -m pytest src/cc_tools/test` | Pure-logic unit tests. Run the two packages **separately**: their `conftest.py` files clash in one run. |
+| `python3 docs/make_figures.py` | Regenerate the hole map and layout pictures |
+| `PYTHONPATH=src/cc_tools:src/cc_board python3 -m cc_tools.layouts --show mixed_1 --ids` | Print a ball layout (Windows: use `;` instead of `:` in PYTHONPATH) |
+| `PYTHONPATH=... python3 -m cc_tools.handeye --from-samples bags/session1/handeye_samples_<t>.yaml` | Recompute the hand-eye calibration from saved samples |
 
 ## 3. Robot session: terminals
 
@@ -60,10 +73,21 @@ Run from the **repo root**.
 | T2 | `ros2 launch cc_bringup bringup.launch.py` | own terminal | RealSense with depth aligned to colour, the camera-mount TF (`camera_tf`), MoveIt and RViz. Add `launch_moveit:=false` for camera only. **Restart it after the hand-eye calibration** so the new mount is published. |
 | T3 | tools in section 4 | tool terminal | One-shot scripts |
 | T4 | `ros2 run ur7e_utils freedrive` | own terminal, only while needed | Hand-guide the arm. **Ctrl+C it before** `velocity_test`, `go_to_pose` or any commanded motion. |
+| T3 | `ros2 service call /toggle_gripper std_srvs/srv/Trigger {}` | tool terminal, needs T1 | **Open/close the gripper manually.** Each call flips the Hand-E: open → closed → open. The current state is not reported, so look at the jaws before and after. Use it to close the gripper before `touch_board`. |
 
-Other lab utilities: `ros2 run ur7e_utils tuck` (safe tucked pose) and
-`ros2 service call /toggle_gripper std_srvs/srv/Trigger {}` (open/close the Hand-E; state is
-not reported, so look at the gripper).
+Other lab utilities: `ros2 run ur7e_utils tuck` (safe tucked pose).
+
+**Gripper toggle tips:** check that the service exists with `ros2 service list | grep gripper`.
+Keep fingers and balls clear of the jaws before every call: it is a toggle, so the gripper may
+**close** when you expect it to open. `/reset_gripper` **also flips** the jaws (tested in
+Session 1), so it is not a way to reach a known state. There is no width/force command and no
+position feedback.
+
+**Speed slider:** the pendant speed slider (times any safety scaling) **multiplies velocity
+commands too**. Check it before `velocity_test` or anything that streams velocities:
+`ros2 topic echo /speed_scaling_state_broadcaster/speed_scaling --once` should print `100.0`.
+If the pendant slider is locked in remote control, set it with
+`ros2 service call /io_and_status_controller/set_speed_slider ur_msgs/srv/SetSpeedSliderFraction "{speed_slider_fraction: 1.0}"`.
 
 ## 4. Tools (`cc_tools`; run in T3 from WS)
 
@@ -71,21 +95,22 @@ not reported, so look at the gripper).
 |---|---|---|
 | `ros2 run cc_tools check_system` | no | PASS/WARN/FAIL for topic rates, TF chain, controllers, colour intrinsics, aligned depth and gripper services. Saves `bags/session1/check_system_<t>.yaml`. Run after every (re)launch. |
 | `ros2 run cc_tools velocity_test --dry-run` | no | Checks that the velocity controller is loaded and the arm is still, and prints the motion plan |
-| `ros2 run cc_tools velocity_test --joint wrist_3_joint --vel 0.05 --label slider=100` | **yes**, one joint about 4° and back | Switches to `forward_velocity_controller`, streams a velocity trapezoid at 50 Hz, then switches back. Reports switch time, `/joint_states` rate and age, command→motion latency, and measured/commanded gain. Saves `.csv` and `.yaml`. Asks you to type `go`. |
+| `ros2 run cc_tools velocity_test --joint wrist_3_joint --vel 0.05 --label slider=100` | **yes**, one joint about 4° and back | Switches to `forward_velocity_controller`, streams a velocity trapezoid at 50 Hz, then switches back. Reports switch time, `/joint_states` rate and age, command→motion latency, and measured/commanded gain (≈ speed scaling / 100). Saves `.csv` and `.yaml`. Asks you to type `go`. |
 | `ros2 run cc_tools identify_tags` | no | Finds the tags' ArUco dictionary and ids, and estimates their side length from depth. Copy the values into `tags.yaml` by hand. |
 | `ros2 run cc_tools handeye_calibrate` | no (you freedrive) | Eye-in-hand calibration on the slot-1 board tag. Enter = capture, `u` = undo, `c` = compute, `q` = quit. Saves samples continuously, and writes `camera_extrinsics.yaml` only when you confirm. |
 | `ros2 run cc_tools capture_pose <name> --note "..."` | no | Saves the current joints and tool pose to `named_poses.yaml` (e.g. `scan_high`, `scan_a`) |
 | `ros2 run cc_tools go_to_pose <name>` | **yes**, slow joint move | Replays a saved pose through the scaled trajectory controller. **No collision checking**: use it only between poses well above the board. Refuses moves over 90°. |
-| `ros2 run cc_tools touch_board [--holes 60 64 56 0 120]` | no (you freedrive) | Touch the closed fingertips to hole lips to measure the board placement. Writes `board_placement.yaml` and prints the reach range. Measure `flange_to_tip_m` first. |
-| `ros2 run cc_tools layouts --list` / `--show NAME [--ids]` / `--moves NAME` | no | Ball layouts for labelled recordings, and the moves to get from one layout to the next |
-| `ros2 run cc_tools record_bag --layout NAME --pose POSE [--duration 3] [--notes "..."]` | no | Short bag (colour, aligned depth, camera_info, TF, joint_states) plus `<name>.meta.yaml` with per-hole ground-truth labels. Hold the arm still. |
+| `ros2 run cc_tools touch_board [--holes 60 64 56 0 120]` | no (you freedrive) | Touch the closed fingertips onto each (empty) hole to measure the board placement; where the holes are: [board_hole_map.svg](board_hole_map.svg). Letting the tips settle into the divot is fine: the cone centres them (x/y exact), and z comes out ~1 mm low. Keep the tool vertical (it prints the tilt). Writes `board_placement.yaml` and prints the reach range. Measure `flange_to_tip_m` first. |
+| `ros2 run cc_tools layouts --list` / `--show NAME [--ids]` / `--moves NAME` | no | Ball layouts for labelled recordings, and the moves to get from one layout to the next. Pictures: [layouts/](layouts/) |
+| `ros2 run cc_tools record_bag --layout NAME --pose POSE [--duration 3] [--notes "..."]` | no | Short bag (colour, aligned depth, camera_info, TF, joint_states) plus `<name>.meta.yaml` with per-hole ground-truth labels. Hold the arm still. The labels come from the layout **name**, so the board must match it exactly; `--notes` does not change the labels. Restart T2 after a new hand-eye calibration **before** recording, because the camera mount in the bag comes from T2. |
 
 ## 5. After calibrating: config files to commit
 
 | File | Written by | Then |
 |---|---|---|
-| `tags.yaml` | you (from `identify_tags` + ruler) | Clear its `unverified:` entries, then `python -m cc_board.generate` |
+| `tags.yaml` | you (from `identify_tags` + ruler) | Clear its `unverified:` entries, then `python3 -m cc_board.generate` |
 | `gripper.yaml` | you (calipers/ruler) | Same as above; `r_corridor` and heights are recomputed |
+| `board_physical.yaml` | you (wood thickness, insert) | Same as above |
 | `camera_extrinsics.yaml` | `handeye_calibrate` | Restart T2 |
 | `named_poses.yaml` | `capture_pose` | none |
 | `board_placement.yaml` | `touch_board` | Tape the board outline on the table |
@@ -106,3 +131,10 @@ git add src/cc_bringup/config && git commit -m "Session 1 calibration results" &
 * **`velocity_test` printed `FAILED TO SWITCH BACK`**: run the printed
   `ros2 control switch_controllers ...` command before doing anything else.
 * **A tool can't find the repo**: `cd` into WS, or `export CC_WS=~/ros_workspaces/eecs106a-final-project`.
+* **`velocity_test` aborts with `tracking error -0.05 rad`** and the gain is well below 1: the
+  speed scaling is not 100 % (see "Speed slider" in section 3).
+* **A bag folder has a `.db3` but no `metadata.yaml`** (recorder stopped uncleanly):
+  `ros2 bag reindex bags/<session>/<bag folder>`, then check it with `ros2 bag info`.
+* **`ModuleNotFoundError: ezdxf`** when regenerating: `pip3 install --user ezdxf`.
+* `<file>.bak` files next to the config are the tools' automatic backups of the previous
+  version. They are git-ignored; delete them once the new values are committed.
