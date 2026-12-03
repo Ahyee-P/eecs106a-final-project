@@ -133,8 +133,12 @@ def test_heights_are_ordered(out):
     assert out['grasp']['r_corridor'] < out['insert']['capture_radius']
 
 
-def test_unverified_inputs_are_reported(out):
-    assert 'gripper.finger_thickness_m' in out['meta']['unverified_inputs']
+def test_unverified_inputs_are_reported(raw, cfg):
+    marked = copy.deepcopy(cfg)
+    marked['gripper']['unverified'] = ['finger_thickness_m']
+    marked['tags']['unverified'] = ['slots']
+    meta = gen.build_board(raw, marked)['meta']
+    assert {'gripper.finger_thickness_m', 'tags.slots'} <= set(meta['unverified_inputs'])
 
 
 def test_bad_inputs_are_rejected(raw, cfg):

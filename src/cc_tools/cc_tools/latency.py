@@ -89,14 +89,18 @@ def plateau_gain(cmd_t, cmd_v, meas_t, meas_v, settle=0.2):
     peak = np.max(np.abs(cmd_v))
     if peak < 1e-9:
         return None
-    flat = cmd_t[np.abs(np.abs(cmd_v) - peak) < 1e-6 * max(peak, 1.0)]
-    if len(flat) < 2:
+    idx = np.flatnonzero(np.abs(np.abs(cmd_v) - peak) < 1e-6 * max(peak, 1.0))
+    if len(idx) < 2:
         return None
-    a, b = flat[0] + settle, flat[-1]
+    # Only the FIRST plateau: an out-and-back run has a +peak and a -peak plateau, and taking
+    # the median over both (and the pause between) gives ~0.
+    end = np.flatnonzero(np.diff(idx) > 1)
+    idx = idx[:end[0] + 1] if len(end) else idx
+    a, b = cmd_t[idx[0]] + settle, cmd_t[idx[-1]]
     sel = (meas_t >= a) & (meas_t <= b)
     if sel.sum() < 3:
         return None
-    sign = np.sign(cmd_v[np.argmax(np.abs(cmd_v))])
+    sign = np.sign(cmd_v[idx[0]])
     return float(np.median(meas_v[sel]) * sign / peak)
 
 

@@ -27,6 +27,16 @@ def test_gain():
     assert abs(latency.plateau_gain(ct, cv, mt, mv) - 0.3) < 0.02
 
 
+def test_gain_out_and_back():
+    # full velocity_test profile: +plateau, pause, -plateau (gain used to come out as ~0)
+    v, T, _ = latency.trapezoid_profile(0.05, 0.5, 1.0)
+    ct = np.arange(0, 2 * T + 1.0, 0.02)
+    cv = np.array([v(t) if t < T else (0.0 if t < T + 1.0 else -v(t - T - 1.0)) for t in ct])
+    mt = np.arange(0, ct[-1], 0.002)
+    mv = 0.8 * np.array([cv[np.searchsorted(ct, t, side='right') - 1] for t in mt])
+    assert abs(latency.plateau_gain(ct, cv, mt, mv) - 0.8) < 0.02
+
+
 def test_rate_stats():
     s = latency.rate_stats(np.arange(0, 1, 0.002))
     assert abs(s['hz'] - 500) < 1
