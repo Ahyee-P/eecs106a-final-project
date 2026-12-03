@@ -9,6 +9,11 @@
 
   <exec_depend>cc_board</exec_depend>
   <exec_depend>cc_interfaces</exec_depend>
+  <exec_depend>cc_tools</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>realsense2_camera</exec_depend>
+  <exec_depend>ur_moveit_config</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

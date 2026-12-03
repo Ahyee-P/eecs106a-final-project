@@ -1,0 +1,13 @@
+# Wrist camera mount: pose of the RealSense COLOUR OPTICAL frame in `parent_frame`.
+# Published by cc_tools/camera_tf as  parent_frame -> camera_link  (see that file).
+#
+# CURRENT VALUE = the lab5/lab7 hand-measured guess (identity rotation): NOT CALIBRATED.
+# It is overwritten by:  ros2 run cc_tools handeye_calibrate ...   (parent becomes tool0)
+
+parent_frame: wrist_3_link
+optical_frame: camera_color_optical_frame
+camera_link_frame: camera_link
+translation_m: [-0.025, 0.13, 0.0]
+quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+calibrated: false
+source: lab5 static_tf_transform.py hand-measured guess
