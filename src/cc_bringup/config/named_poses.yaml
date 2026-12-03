@@ -1,0 +1,52 @@
+# Named arm poses (joint angles in joint_names order).
+# Written by `ros2 run cc_tools capture_pose NAME`; replay with `go_to_pose NAME`.
+joint_names: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]
+poses:
+  home_position:
+    joints_rad: [4.916761, -1.393246, -0.957806, -2.354425, 1.472317, -2.884445]
+    tool0_xyz_m: [0.07904, 0.3241, 0.76198]
+    tool0_quat_xyzw: [0.027233, 0.998362, 0.014985, 0.048043]
+    captured: '20261203_131723'
+    note: high position so it can see all 3 tags and whole board
+  scan_full:
+    joints_rad: [4.847424, -1.43241, -1.378698, -1.95601, 1.534708, -2.973441]
+    tool0_xyz_m: [0.08063, 0.42148, 0.60671]
+    tool0_quat_xyzw: [0.01613, 0.999316, -0.023967, 0.023105]
+    captured: '20261203_141417'
+    note: sees all 3 tags and all divots
+  scan_12:
+    joints_rad: [5.013238, -1.793493, -2.075405, -0.866702, 1.550197, -4.004496]
+    tool0_xyz_m: [-0.01523, 0.50299, 0.21486]
+    tool0_quat_xyzw: [-0.550458, 0.834721, -0.013848, 0.006794]
+    captured: '20261203_141546'
+    note: sees tags 1 and 2
+  scan_23:
+    joints_rad: [4.934585, -1.54399, -2.239317, -0.91749, 1.550216, -5.960058]
+    tool0_xyz_m: [0.04202, 0.42403, 0.25475]
+    tool0_quat_xyzw: [-0.998709, 0.049316, -0.008613, 0.008631]
+    captured: '20261203_141639'
+    note: sees tags 2 and 3
+  scan_13:
+    joints_rad: [4.970884, -1.930215, -1.813517, -1.019804, 1.608781, -1.719076]
+    tool0_xyz_m: [-0.0206, 0.58196, 0.23421]
+    tool0_quat_xyzw: [0.549213, 0.835085, -0.030922, 0.006395]
+    captured: '20261203_141802'
+    note: sees tags 1 and 3
+  scan_1:
+    joints_rad: [4.910849, -2.319736, -1.822479, -0.553203, 1.532583, -2.826272]
+    tool0_xyz_m: [0.01481, 0.61825, 0.04605]
+    tool0_quat_xyzw: [0.057984, 0.998107, 0.013124, 0.015773]
+    captured: '20261203_141838'
+    note: sees tags 1
+  scan_2:
+    joints_rad: [5.284687, -1.933159, -2.278062, -0.514731, 1.508985, -4.58855]
+    tool0_xyz_m: [-0.1209, 0.44337, 0.11547]
+    tool0_quat_xyzw: [-0.846891, 0.530858, -0.018823, 0.024711]
+    captured: '20261203_141904'
+    note: sees tags 2
+  scan_3:
+    joints_rad: [4.774391, -2.139445, -2.362866, -0.145848, 1.576715, -0.88357]
+    tool0_xyz_m: [0.10559, 0.42463, 0.04415]
+    tool0_quat_xyzw: [-0.889431, -0.455912, -0.0091, 0.031208]
+    captured: '20261203_141933'
+    note: sees tags 3

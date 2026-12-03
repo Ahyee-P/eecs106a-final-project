@@ -12,13 +12,13 @@ expected:
 
 wood:
   material: plywood                     # cut from a 1/4" x 24" x 48" sheet
-  thickness_m: 0.00635                  # TODO(measure): nominal 1/4"; real "1/4 in" plywood is often 5.2-6.0 mm
+  thickness_m: 0.007                    # measured 2026-12-03 (7 mm, ruler)
 
 insert:                                 # 3D-printed conical divot, press fit, printed black
   base_cylinder_diameter_in: 1.19       # sits in the 30.0 mm hole
   base_cylinder_height_in: 0.21
   lip_diameter_in: 1.26                 # rests on the top surface of the wood
-  lip_height_in: 0.14
+  lip_height_in: 0.14                   # design 3.6 mm; ruler 2026-12-03: ~4 mm above the wood (within ruler precision)
   cone_rim_diameter_in: 1.20            # cone opening at the top of the lip
   cone_depth_in: 0.35                   # apex at the bottom face of the insert (intentional)
   color: black
@@ -29,5 +29,4 @@ ball:
   colors: [black, red, yellow, green, blue, white]
   count_per_color: 10
 
-unverified:
-  - wood.thickness_m
+unverified: []

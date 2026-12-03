@@ -8,10 +8,8 @@ meta:
   source_dxf_sha256: 00974aca832ff2bc25e63892f5d4ca52a386c90530ec6c0e3aeb335bf93df3bb
   dxf_insunits: 4
   units: metres, degrees
-  unverified_inputs: [board.wood.thickness_m, tags.aruco_dictionary, tags.marker_length_m, tags.slots,
-    gripper.finger_thickness_m, gripper.finger_free_length_m, gripper.flange_to_tip_m, gripper.pad_friction_coefficient,
-    gripper.interface]
-  warnings: ['gripper.finger_free_length_m unknown: body-vs-neighbour-ball clearance not checked']
+  unverified_inputs: [gripper.pad_friction_coefficient]
+  warnings: []
 frame:
   name: board
   definition: origin = board centre; z up, z=0 on the top surface of the wood; +x toward the tag in slot
@@ -189,7 +187,7 @@ outline:
 - [-0.3044487, -0.1757735]
 tags:
 - slot: 1
-  id: 0
+  id: 1
   x: 0.2637
   y: 0.0
   z: 0.0
@@ -201,7 +199,7 @@ tags:
   - [0.2337, -0.03, 0.0]
   - [0.2337, 0.03, 0.0]
 - slot: 2
-  id: 1
+  id: 2
   x: -0.13185
   y: 0.2283709
   z: 0.0
@@ -213,7 +211,7 @@ tags:
   - [-0.0908692, 0.2173901, 0.0]
   - [-0.1428308, 0.1873901, 0.0]
 - slot: 3
-  id: 2
+  id: 3
   x: -0.13185
   y: -0.2283709
   z: 0.0
@@ -225,11 +223,11 @@ tags:
   - [-0.1428308, -0.1873901, 0.0]
   - [-0.0908692, -0.2173901, 0.0]
 tag_detection:
-  aruco_dictionary: DICT_5X5_250
+  aruco_dictionary: DICT_ARUCO_ORIGINAL
   marker_length: 0.06
 heights:
   description: z in the board frame (above the top of the wood)
-  wood_thickness: 0.00635
+  wood_thickness: 0.007
   lip_top: 0.003556
   cone_apex: -0.005334
   ball_rest_centre: 0.0093688
@@ -255,17 +253,17 @@ grasp:
   jaw_axis_angles_deg: [0.0, 60.0, 120.0]
   jaw_axis_note: any of these directions (mod 180) in the board frame is equivalent
   finger_neighbour_clearance_by_family:
-    on_lattice: 0.0073
-    between_neighbours: 0.006115
+    on_lattice: 0.0093
+    between_neighbours: 0.0076218
   open_clearance_per_side: 0.004
   open_width: 0.0334
-  finger_neighbour_clearance: 0.0073
+  finger_neighbour_clearance: 0.0093
   r_corridor: 0.003
   r_corridor_binding: fingers_vs_target_ball
   r_corridor_terms:
     fingers_vs_target_ball: 0.003
-    fingers_vs_neighbour_balls: 0.0063
+    fingers_vs_neighbour_balls: 0.0083
     release_capture: 0.01024
-  suggested_open_clearance_per_side: 0.0056
-  suggested_r_corridor: 0.0046
-  body_clearance_above_neighbour_balls: null
+  suggested_open_clearance_per_side: 0.0066
+  suggested_r_corridor: 0.0056
+  body_clearance_above_neighbour_balls: 0.0299312

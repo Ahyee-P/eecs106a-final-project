@@ -11,3 +11,5 @@ __pycache__/
 bags/
 *.db3
 *.mcap
+# automatic backups written by the calibration tools
+*.bak

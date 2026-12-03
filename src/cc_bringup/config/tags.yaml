@@ -1,4 +1,4 @@
-# ArUco tags on the board. ALL VALUES ARE PLACEHOLDERS until the tags are printed.
+# ArUco tags on the board. Dictionary + size confirmed 2026-12-03 (identify_tags + ruler).
 #
 # slot = number of engraved index dots next to the tag square in the DXF.
 #   slot 1 defines the board +x axis.
@@ -6,15 +6,12 @@
 #   x = y cross z. Mount each printed marker with its top edge toward the board edge and leave
 #   rotation_deg = 0; otherwise put the marker's rotation about z here.
 
-aruco_dictionary: DICT_5X5_250          # TODO(confirm) placeholder = lab default
-marker_length_m: 0.060                  # TODO(confirm) side of the BLACK border; placeholder = engraved square
+aruco_dictionary: DICT_ARUCO_ORIGINAL   # confirmed: identify_tags found ids 1,2,3
+marker_length_m: 0.060                  # confirmed: 60 mm black border (ruler; depth est. ~61-63 mm)
 
 slots:
-  - {slot: 1, id: 0, rotation_deg: 0.0} # TODO(confirm) id
-  - {slot: 2, id: 1, rotation_deg: 0.0} # TODO(confirm) id
-  - {slot: 3, id: 2, rotation_deg: 0.0} # TODO(confirm) id
+  - {slot: 1, id: 1, rotation_deg: 0.0} # confirmed 2026-12-03
+  - {slot: 2, id: 2, rotation_deg: 0.0} # confirmed 2026-12-03
+  - {slot: 3, id: 3, rotation_deg: 0.0} # confirmed 2026-12-03
 
-unverified:
-  - aruco_dictionary
-  - marker_length_m
-  - slots
+unverified: []

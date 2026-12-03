@@ -1,0 +1,29 @@
+# Board placement on the table, measured by touching holes (coarse prior; the camera
+# registration in Phase 3 supersedes it). Written by `ros2 run cc_tools touch_board`.
+# Mark the board corners on the table with tape so this placement can be reproduced.
+parent_frame: base_link
+child_frame: board
+translation_m: [0.00936, 0.51248, -0.20784]
+yaw_deg: 88.866
+quaternion_xyzw: [0.0, 0.0, 0.700074, 0.7140703]
+method: touch_board (lip), flange_to_tip_m=0.16
+captured: '20261203_135325'
+fit_rms_mm: 3.604
+tip_z_spread_mm: 5.4
+hole_radius_from_base_m: [0.2827, 0.8093]
+touched:
+- hole: 60
+  tip_xyz_m: [0.00902, 0.51119, -0.2043]
+  residual_mm: 1.34
+- hole: 64
+  tip_xyz_m: [0.01171, 0.69937, -0.20507]
+  residual_mm: 1.34
+- hole: 56
+  tip_xyz_m: [0.00494, 0.32569, -0.20457]
+  residual_mm: 0.71
+- hole: 0
+  tip_xyz_m: [-0.30758, 0.51955, -0.20643]
+  residual_mm: 6.58
+- hole: 120
+  tip_xyz_m: [0.32868, 0.50659, -0.20103]
+  residual_mm: 4.19
