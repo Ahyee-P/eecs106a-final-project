@@ -4,6 +4,7 @@ UR7e + Robotiq Hand-E + wrist RealSense D435i playing Chinese checkers on a lase
 with a constrained MPC for the precision phases of each move. Plan:
 [ME_206A_Final_Project_Workflow.md](ME_206A_Final_Project_Workflow.md).
 
+* **How to run things: [docs/user_guide.md](docs/user_guide.md)** · Session 1: [docs/session1_checklist.md](docs/session1_checklist.md)
 * Design: [docs/architecture.md](docs/architecture.md) · Recon: [docs/phase0_recon.md](docs/phase0_recon.md)
 * All physical constants: [src/cc_bringup/config/](src/cc_bringup/config/)
 
@@ -14,6 +15,7 @@ board_single_layer.dxf     board geometry source of truth (mm)
 src/cc_board/              geometry library + DXF -> YAML generator (pure Python)
 src/cc_bringup/            config (YAML) and launch files
 src/cc_interfaces/         msgs / srvs / actions
+src/cc_tools/              bring-up checks, velocity test, hand-eye, poses, bag recording
 prevLabs/                  previous lab code (reference only; being ported)
 docs/                      design notes
 ```

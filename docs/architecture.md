@@ -9,7 +9,8 @@ is deliberately absent; it will only call `ScanBoard`, `RegisterBoard` and `Move
 | Package | Type | Status | Contents |
 |---|---|---|---|
 | `cc_board` | ament_python | **done** | Pure-Python board geometry, DXF→YAML generator, runtime loader `BoardGeometry`, tests |
-| `cc_bringup` | ament_python | **config done** | All YAML config (physical constants); launch files from Phase 2 |
+| `cc_bringup` | ament_python | **config + bringup launch** | All YAML config (physical constants); `bringup.launch.py` |
+| `cc_tools` | ament_python | **Phase 2** | `camera_tf`, check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose, touch_board, record_bag, layouts |
 | `cc_interfaces` | ament_cmake | **defined, not yet built** | msgs / srvs / actions below |
 | `cc_registration` | ament_python | Phase 3 | `board_registration` node |
 | `cc_perception` | ament_python | Phase 6 | `board_scan` node |
