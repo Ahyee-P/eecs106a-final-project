@@ -148,7 +148,12 @@ def test_compare_to_prior():
     ok = core.compare_to_prior(P @ tf.make_T(tf.rot_z(0.02), [0.003, 0.002, 0.001]), P)
     assert ok['ok'] and ok['dyaw_deg'] == pytest.approx(np.degrees(0.02), abs=1e-6)
     bad = core.compare_to_prior(P @ tf.make_T(tf.so3_exp([0.1, 0, 0]), [0.05, 0, 0]), P)
-    assert not bad['ok'] and len(bad['problems']) == 2
+    # moved 50 mm: only a note (the board may move); tilted 5.7 deg: an error
+    assert not bad['ok'] and len(bad['problems']) == 1 and len(bad['notes']) == 1
+    moved = core.compare_to_prior(P @ tf.make_T(tf.rot_z(0.5), [0.2, 0, 0]), P)
+    assert moved['ok'] and len(moved['notes']) == 2
+    fixed = core.compare_to_prior(P @ tf.make_T(None, [0.05, 0, 0]), P, {'position_fixed': True})
+    assert not fixed['ok']
 
 
 def test_depth_plane_check(board):

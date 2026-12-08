@@ -375,17 +375,22 @@ def compare_to_prior(T_base_board, T_prior, limits=None):
     tilt = float(np.degrees(np.arccos(np.clip(T_base_board[2, 2], -1, 1))))  # board z vs base z
     out = {'dxy_mm': float(np.hypot(d[0], d[1]) * 1e3), 'dz_mm': float(d[2] * 1e3),
            'dyaw_deg': yaw, 'tilt_deg': tilt}
-    problems = []
+    # The board is moved between (and sometimes during) sessions, so a shifted or rotated board
+    # is only a note unless `position_fixed` is set. Height and tilt stay errors: the board
+    # always lies on the same table, so those mean a bad fit.
+    problems, notes = [], []
+    moved = problems if lim.get('position_fixed', False) else notes
     if out['dxy_mm'] > lim['max_xy_mm']:
-        problems.append(f"board {out['dxy_mm']:.0f} mm from the expected placement")
+        moved.append(f"board {out['dxy_mm']:.0f} mm from the touch_board placement")
+    if abs(yaw) > lim['max_yaw_deg']:
+        moved.append(f'board rotated {yaw:.1f} deg from the touch_board placement')
     if abs(out['dz_mm']) > lim['max_z_mm']:
         problems.append(f"board height off by {out['dz_mm']:.0f} mm")
-    if abs(yaw) > lim['max_yaw_deg']:
-        problems.append(f'board rotated {yaw:.1f} deg from the expected placement')
     if tilt > lim['max_tilt_deg']:
         problems.append(f'board tilted {tilt:.1f} deg (table is level: bad fit?)')
     out['ok'] = not problems
     out['problems'] = problems
+    out['notes'] = notes
     return out
 
 

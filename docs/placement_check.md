@@ -50,3 +50,9 @@ placement_check:
 - 35 % of peak σ_min is a design choice. Tightening it narrows the band.
 - This is singularity-based reachability. It does not check collisions between the forearm and the base for very close holes.
 - The scan pose treats the camera as being at tool0. The real camera offset is a few cm.
+
+## Implementation (2026-12-07)
+- `src/cc_tools/cc_tools/reach.py`: the annulus rule and messages above, plus an **IK check**: every hole is solved with the tool pointing down the board normal, at grasp and at transit height (`cc_tools/ur_kin.py`, the same POE model), so joint limits and a tilted board are covered too. The slide amount includes a 1 cm margin and is rounded up to whole cm.
+- Used by `ros2 run cc_tools check_placement` (re-register, check, "press Enter to re-check" loop), by `go_to_pose` (refuses `--hole` targets when it fails, warns for named poses), and by `board_registration`, which publishes `placement_ok` / `placement_message` in `/cc/registration_status` for every pose (annulus only, cached per pose).
+- `registration.yaml prior.position_fixed: false`: a board that moved from the `touch_board` placement is no longer withheld; only height and tilt are still enforced.
+- Tests: `src/cc_tools/test/test_motion.py`. Following the printed slide advice makes a too-close or too-far board pass.

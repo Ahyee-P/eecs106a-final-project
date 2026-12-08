@@ -19,4 +19,23 @@ heights:
   mpc_handoff_tip_height_m: 0.060       # MoveIt transit ends / MPC takes over above the hole here
   safe_transit_tip_height_m: 0.120      # gross transit height between holes
 
+# `ros2 run cc_tools go_to_pose`: joint-space moves to board-relative named poses / hole hovers.
+# No collision checking beyond the plane check below: keep the e-stop in hand.
+go_to_pose:
+  max_joint_speed_rad_s: 0.8            # peak joint speed (was ~0.1 rad/s effective before)
+  max_joint_accel_rad_s2: 1.5
+  min_duration_s: 1.0
+  speed_limit_rad_s: 1.5                # --speed may not exceed this
+  max_joint_delta_deg: 150              # refuse bigger single moves (wrist flips etc.)
+  confirm: enter                        # enter = press Enter to go; none = no prompt (same as --yes)
+  board_tf_max_age_s: 2.0               # board TF older than this counts as missing
+  hover_height_m: 0.06                  # default fingertip height for --hole (= mpc_handoff_tip)
+  via_tip_height_m: 0.12                # when the direct path dips too low: up / across / down at
+                                        #   this fingertip height (= safe_transit_tip)
+  path_check:                           # straight joint path vs the board/table plane
+    samples: 60
+    tip_floor_m: 0.04                   # fingertips stay this far above the board plane...
+    endpoint_slack_m: 0.01              # ...or this far below the lower end of the move, if lower
+    arm_floor_m: 0.08                   # elbow, wrists and flange stay this far above it
+
 unverified: []

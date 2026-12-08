@@ -30,6 +30,8 @@ setup(
             'record_bag = cc_tools.record_bag:main',
             'extract_frames = cc_tools.extract_frames:main',
             'layouts = cc_tools.layouts:main',
+            'gripper = cc_tools.gripper:main',
+            'check_placement = cc_tools.check_placement:main',
         ],
     },
 )

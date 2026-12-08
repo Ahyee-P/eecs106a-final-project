@@ -11,6 +11,9 @@ sliding-window filter. Publishes, at node.rate_hz:
     TF  board -> board_tag_<slot>     (static, expected tag poses, for RViz)
     /cc/registration_status           (cc_interfaces/RegistrationStatus)
     /cc/registration/debug_image      (overlay, ~1 Hz, only when someone subscribes)
+Every published pose is also run through the placement check (cc_tools.reach, annulus rule):
+status.placement_ok / placement_message say whether every hole is reachable, and a warning
+tells the operator how to move the board when it is not.
 Service /cc/register_board (cc_interfaces/RegisterBoard): clear the window, fuse num_frames
 fresh frames, optionally lock (freeze) the result. A locked pose is republished unchanged
 until the next RegisterBoard call.
@@ -31,7 +34,7 @@ from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from cc_interfaces.msg import RegistrationStatus
 from cc_interfaces.srv import RegisterBoard
-from cc_tools import paths
+from cc_tools import paths, reach
 from cc_tools import transforms as tf
 from cc_tools.aruco_compat import detect, image_to_gray
 from cc_tools.ros_util import TfReader, fill_transform_msg, stamp_to_sec
@@ -56,6 +59,11 @@ class BoardRegistration(Node):
                         if pl.get('translation_m') else None)
         if self.T_prior is None:
             self.get_logger().warn('no board_placement.yaml: placement sanity check disabled')
+
+        self.placement_cfg = (paths.load_yaml('placement.yaml', default={})
+                              .get('placement_check', {}))
+        self.tip = float(paths.load_yaml('gripper.yaml')['flange_to_tip_m'])
+        self.placement = None            # (T it was computed for, result)
 
         self.lock = threading.Lock()
         self.K = self.dist = None
@@ -191,6 +199,9 @@ class BoardRegistration(Node):
         msg.confidence = float(st['conf']) if msg.valid else 0.0
         msg.locked = self.locked_T is not None
         if T is not None:
+            pl = self.placement_for(T)
+            msg.placement_ok = bool(pl['ok'])
+            msg.placement_message = pl['message']
             xyz, q = tf.T_to_xyz_quat(T)
             p = msg.board_pose
             p.header = msg.header
@@ -206,6 +217,20 @@ class BoardRegistration(Node):
             ts.child_frame_id = self.board_frame
             fill_transform_msg(ts.transform, T)
             self.tfb.sendTransform(ts)
+
+    def placement_for(self, T):
+        """Placement check (annulus rule; IK is left to the motion tools), cached per pose."""
+        if self.placement is not None:
+            T0, res = self.placement
+            if (np.linalg.norm(T0[:3, 3] - T[:3, 3]) < 0.002
+                    and tf.rotation_angle_deg(T0[:3, :3].T @ T[:3, :3]) < 0.2):
+                return res
+        res = reach.check(self.board, T, self.placement_cfg, self.tip, run_ik=False)
+        if self.placement is None or res['ok'] != self.placement[1]['ok']:
+            log = self.get_logger().info if res['ok'] else self.get_logger().warn
+            log('placement: ' + res['message'])
+        self.placement = (T.copy(), res)
+        return res
 
     def publish_tag_frames(self):
         out = []
@@ -263,7 +288,8 @@ class BoardRegistration(Node):
             return resp
         if not ok:
             resp.success = False
-            resp.message = 'registration disagrees with board_placement.yaml: ' + '; '.join(problems)
+            resp.message = ('registration failed the sanity check (height / tilt vs the table): '
+                            + '; '.join(problems))
             return resp
         est = self.filter.estimate()
         with self.lock:
@@ -279,9 +305,12 @@ class BoardRegistration(Node):
         p.pose.position.x, p.pose.position.y, p.pose.position.z = (float(v) for v in xyz)
         p.pose.orientation.x, p.pose.orientation.y, p.pose.orientation.z, p.pose.orientation.w = (
             float(v) for v in q)
+        pl = self.placement_for(T)
+        resp.status.placement_ok = bool(pl['ok'])
+        resp.status.placement_message = pl['message']
         resp.message = (f'{used} frames fused ({len(got)} collected), spread '
                         f'{est.pos_spread_mm:.2f} mm / {est.rot_spread_deg:.3f} deg'
-                        + (', locked' if req.lock else ''))
+                        + (', locked' if req.lock else '') + '. ' + pl['message'])
         return resp
 
 

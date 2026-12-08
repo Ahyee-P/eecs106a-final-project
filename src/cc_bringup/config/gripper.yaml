@@ -8,6 +8,27 @@ finger_free_length_m: 0.045             # measured 2026-12-03 (fingertip -> unde
 flange_to_tip_m: 0.160                  # measured 2026-12-03 (tool0 flange face -> fingertip plane; matches lab5)
 pad_friction_coefficient: 0.3           # TODO(measure/assume) pad vs glass; 0.3 is conservative for hard pads
 
+# Commanded states, used by `ros2 run cc_tools gripper open|close` (cc_tools/gripper.py) through
+# the Robotiq URCap socket server. Widths are the fingertip gap.
+states:
+  open_width_m: auto                    # auto = board_geometry.yaml grasp.open_width (33.4 mm now:
+                                        #   ball + 4 mm per side, motion.yaml open_clearance_per_side_m).
+                                        #   Not the full 50 mm, so the fingers keep 9.3 mm from the
+                                        #   neighbouring balls instead of ~1 mm.
+  closed_width_m: 0.018                 # grasp target, 7.4 mm narrower than the 25.4 mm ball: the jaws
+                                        #   stop ON the ball (object detected) and squeeze with `force`.
+                                        #   With no ball they close to 18 mm, not fully shut.
+  speed: 0.5                            # 0..1 of the Hand-E range (20..150 mm/s)
+  force: 0.1                            # 0..1 of the Hand-E range (20..185 N): ~37 N. 0 = 20 N minimum.
+  move_timeout_s: 5.0
+# The position register <-> gap map lives in gripper_calibration.yaml once measured
+# (`ros2 run cc_tools gripper calibrate`); until then 0 = 50 mm, 255 = 0 mm is assumed.
+calibration: {reg_open: 0, reg_closed: 255, width_open_m: 0.050, width_closed_m: 0.0}
+socket:
+  robot_ip: null                        # null = read from /robot_description (or $CC_ROBOT_IP)
+  port: 63352                           # Robotiq URCap gripper server on the UR controller
+jaw_axis_in_tool0_deg: 0.0              # angle of the jaw (closing) axis from tool0 x, about tool0 z
+
 interface:
   # Our gripper node wraps the toggle as control_msgs/action/GripperCommand and tracks the
   # open/closed state itself.
@@ -20,3 +41,5 @@ interface:
 
 unverified:
   - pad_friction_coefficient
+  - jaw_axis_in_tool0_deg                 # look at the gripper: 0 if the jaws close along tool0 x, 90 if y
+  - calibration                           # run `gripper calibrate` (empty jaws, calipers)

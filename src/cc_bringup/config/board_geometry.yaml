@@ -8,7 +8,7 @@ meta:
   source_dxf_sha256: 00974aca832ff2bc25e63892f5d4ca52a386c90530ec6c0e3aeb335bf93df3bb
   dxf_insunits: 4
   units: metres, degrees
-  unverified_inputs: [gripper.pad_friction_coefficient]
+  unverified_inputs: [gripper.pad_friction_coefficient, gripper.jaw_axis_in_tool0_deg, gripper.calibration]
   warnings: []
 frame:
   name: board

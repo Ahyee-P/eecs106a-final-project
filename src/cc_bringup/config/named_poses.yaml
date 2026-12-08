@@ -1,52 +1,93 @@
-# Named arm poses (joint angles in joint_names order).
+# Named arm poses. frame: board = stored relative to the board (board_rel = tool0 in the board frame)
+# and replayed wherever the board is now; frame: base = fixed joints.
 # Written by `ros2 run cc_tools capture_pose NAME`; replay with `go_to_pose NAME`.
 joint_names: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]
 poses:
   home_position:
+    frame: board
     joints_rad: [4.916761, -1.393246, -0.957806, -2.354425, 1.472317, -2.884445]
     tool0_xyz_m: [0.07904, 0.3241, 0.76198]
     tool0_quat_xyzw: [0.027233, 0.998362, 0.014985, 0.048043]
+    board_rel:
+      xyz_m: [-0.18696, -0.07339, 0.96982]
+      quat_xyzw: [0.718373, 0.693835, -0.022933, 0.044797]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_131723'
     note: high position so it can see all 3 tags and whole board
   scan_full:
+    frame: board
     joints_rad: [4.847424, -1.43241, -1.378698, -1.95601, 1.534708, -2.973441]
     tool0_xyz_m: [0.08063, 0.42148, 0.60671]
     tool0_quat_xyzw: [0.01613, 0.999316, -0.023967, 0.023105]
+    board_rel:
+      xyz_m: [-0.08957, -0.07306, 0.81455]
+      quat_xyzw: [-0.711113, -0.702289, 0.033289, 0.00028]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_141417'
     note: sees all 3 tags and all divots
   scan_12:
+    frame: board
     joints_rad: [5.013238, -1.793493, -2.075405, -0.866702, 1.550197, -4.004496]
     tool0_xyz_m: [-0.01523, 0.50299, 0.21486]
     tool0_quat_xyzw: [-0.550458, 0.834721, -0.013848, 0.006794]
+    board_rel:
+      xyz_m: [-0.00997, 0.0244, 0.4227]
+      quat_xyzw: [-0.191301, -0.98141, 0.014645, 0.004843]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_141546'
     note: sees tags 1 and 2
   scan_23:
+    frame: board
     joints_rad: [4.934585, -1.54399, -2.239317, -0.91749, 1.550216, -5.960058]
     tool0_xyz_m: [0.04202, 0.42403, 0.25475]
     tool0_quat_xyzw: [-0.998709, 0.049316, -0.008613, 0.008631]
+    board_rel:
+      xyz_m: [-0.08779, -0.0344, 0.46259]
+      quat_xyzw: [-0.678623, 0.734385, -0.012193, 0.000133]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_141639'
     note: sees tags 2 and 3
   scan_13:
+    frame: board
     joints_rad: [4.970884, -1.930215, -1.813517, -1.019804, 1.608781, -1.719076]
     tool0_xyz_m: [-0.0206, 0.58196, 0.23421]
     tool0_quat_xyzw: [0.549213, 0.835085, -0.030922, 0.006395]
+    board_rel:
+      xyz_m: [0.06887, 0.03133, 0.44205]
+      quat_xyzw: [-0.976799, -0.21182, 0.026557, 0.017081]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_141802'
     note: sees tags 1 and 3
   scan_1:
+    frame: board
     joints_rad: [4.910849, -2.319736, -1.822479, -0.553203, 1.532583, -2.826272]
     tool0_xyz_m: [0.01481, 0.61825, 0.04605]
     tool0_quat_xyzw: [0.057984, 0.998107, 0.013124, 0.015773]
+    board_rel:
+      xyz_m: [0.10586, -0.00336, 0.25389]
+      quat_xyzw: [0.740153, 0.672125, -0.001671, 0.020451]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_141838'
     note: sees tags 1
   scan_2:
+    frame: board
     joints_rad: [5.284687, -1.933159, -2.278062, -0.514731, 1.508985, -4.58855]
     tool0_xyz_m: [-0.1209, 0.44337, 0.11547]
     tool0_quat_xyzw: [-0.846891, 0.530858, -0.018823, 0.024711]
+    board_rel:
+      xyz_m: [-0.07167, 0.12887, 0.32331]
+      quat_xyzw: [-0.2331, 0.971957, -0.03074, 0.004468]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_141904'
     note: sees tags 2
   scan_3:
+    frame: board
     joints_rad: [4.774391, -2.139445, -2.362866, -0.145848, 1.576715, -0.88357]
     tool0_xyz_m: [0.10559, 0.42463, 0.04415]
     tool0_quat_xyzw: [-0.889431, -0.455912, -0.0091, 0.031208]
+    board_rel:
+      xyz_m: [-0.08593, -0.09795, 0.25199]
+      quat_xyzw: [-0.954288, 0.297114, -0.028346, 0.015914]
+    board_source: board_placement.yaml (touch_board 20261203_135325), migrated 2026-12-07
     captured: '20261203_141933'
     note: sees tags 3

@@ -75,11 +75,19 @@ Run from the **repo root**.
 | T2 | `ros2 launch cc_bringup bringup.launch.py` | own terminal | RealSense with depth aligned to colour, the camera-mount TF (`camera_tf`), MoveIt and RViz. Add `launch_moveit:=false` for camera only. **Restart it after the hand-eye calibration** so the new mount is published. |
 | T3 | tools in section 4 | tool terminal | One-shot scripts |
 | T4 | `ros2 run ur7e_utils freedrive` | own terminal, only while needed | Hand-guide the arm. **Ctrl+C it before** `velocity_test`, `go_to_pose` or any commanded motion. |
-| T3 | `ros2 service call /toggle_gripper std_srvs/srv/Trigger {}` | tool terminal, needs T1 | **Open/close the gripper manually.** Each call flips the Hand-E: open → closed → open. The current state is not reported, so look at the jaws before and after. Use it to close the gripper before `touch_board`. |
+| T3 | `ros2 run cc_tools gripper open` / `close` / `status` | tool terminal, needs T1 | **Gripper with custom widths** (see the note below and section 4). Fallback if the Robotiq socket is not reachable: `ros2 service call /toggle_gripper std_srvs/srv/Trigger {}` (each call flips full open ↔ full closed; the state is not reported). |
 
 Other lab utilities: `ros2 run ur7e_utils tuck` (safe tucked pose).
 
-**Gripper toggle tips:** check that the service exists with `ros2 service list | grep gripper`.
+**Gripper (`cc_tools gripper`):** talks to the Robotiq URCap server on the UR controller
+(TCP 63352), not to `/toggle_gripper`, so it can command a width, speed and force and read
+the jaw position back. `open` goes to `states.open_width_m` in `gripper.yaml` (default: the
+33.4 mm the grasp geometry assumes, not the full 50 mm). `close` aims at 18 mm, so on a ball
+the jaws stop on the ball and squeeze with the low `force` setting (~37 N), and it prints
+`BALL HELD` when the gripper detects an object. The robot IP comes from `/robot_description`
+(or `--robot-ip`, `$CC_ROBOT_IP`). Run `gripper calibrate` once, with empty jaws and calipers.
+
+**Toggle fallback tips:** check that the service exists with `ros2 service list | grep gripper`.
 Keep fingers and balls clear of the jaws before every call: it is a toggle, so the gripper may
 **close** when you expect it to open. `/reset_gripper` **also flips** the jaws (tested in
 Session 1), so it is not a way to reach a known state. There is no width/force command and no
@@ -100,8 +108,10 @@ If the pendant slider is locked in remote control, set it with
 | `ros2 run cc_tools velocity_test --joint wrist_3_joint --vel 0.05 --label slider=100` | **yes**, one joint about 4° and back | Switches to `forward_velocity_controller`, streams a velocity trapezoid at 50 Hz, then switches back. Reports switch time, `/joint_states` rate and age, command→motion latency, and measured/commanded gain (≈ speed scaling / 100). Saves `.csv` and `.yaml`. Asks you to type `go`. |
 | `ros2 run cc_tools identify_tags` | no | Finds the tags' ArUco dictionary and ids, and estimates their side length from depth. Copy the values into `tags.yaml` by hand. |
 | `ros2 run cc_tools handeye_calibrate` | no (you freedrive) | Eye-in-hand calibration on the slot-1 board tag. Enter = capture, `u` = undo, `c` = compute, `q` = quit. Saves samples continuously, and writes `camera_extrinsics.yaml` only when you confirm. |
-| `ros2 run cc_tools capture_pose <name> --note "..."` | no | Saves the current joints and tool pose to `named_poses.yaml` (e.g. `scan_high`, `scan_a`) |
-| `ros2 run cc_tools go_to_pose <name>` | **yes**, slow joint move | Replays a saved pose through the scaled trajectory controller. **No collision checking**: use it only between poses well above the board. Refuses moves over 90°. |
+| `ros2 run cc_tools check_placement [--lock]` | no | **Run at the start of every session and whenever the board moves** (from `scan_full`, with `board_registration` running). Re-registers the board, then checks that every hole is reachable: inside the 0.25–0.87 m band from the base, and an IK solution with the tool down at grasp and transit height. If not, it prints one instruction ("Slide it 4 cm straight away from the base", "Rotate it 12 deg clockwise", …) and checks again when you press Enter. Design: [placement_check.md](placement_check.md). |
+| `ros2 run cc_tools capture_pose <name> --note "..."` | no | Saves the pose **relative to the board** (tool0 in the board frame, from the live registration TF) to `named_poses.yaml`. Use `--frame base` for a pose that should ignore the board (e.g. a stow pose). |
+| `ros2 run cc_tools go_to_pose <name>` / `--hole N [--height 0.06]` / `--list` | **yes**, joint move | Moves to a saved pose **wherever the board is now**, or hovers the fingertips over hole N (tool down, jaws on a lattice direction). Defaults: 0.8 rad/s peak, 1.5 rad/s², about 1–2 s per move (`motion.yaml` `go_to_pose`; `--speed` up to 1.5). Before moving it checks the placement (refuses `--hole` if that fails), that the straight joint path keeps the fingertips ≥ 4 cm and the wrist ≥ 8 cm above the board plane, and that no joint turns more than 150°. Press Enter to go (`--yes` skips the prompt, `--dry-run` only plans). Uses the board TF from `board_registration`; `--board-source placement` uses `board_placement.yaml` instead (only valid if the board has not moved). **Nothing else is collision-checked.** |
+| `ros2 run cc_tools gripper open` / `close` / `width 30` / `status` / `calibrate` | gripper only | Custom open/closed widths, speed and force (see the gripper note in section 3). `close` reports whether a ball is held. |
 | `ros2 run cc_tools touch_board [--holes 60 64 56 0 120]` | no (you freedrive) | Touch the closed fingertips onto each (empty) hole to measure the board placement; where the holes are: [board_hole_map.svg](board_hole_map.svg). Letting the tips settle into the divot is fine: the cone centres them (x/y exact), and z comes out ~1 mm low. Keep the tool vertical (it prints the tilt). Writes `board_placement.yaml` and prints the reach range. Measure `flange_to_tip_m` first. |
 | `ros2 run cc_registration board_registration` | no | Publishes TF `base_link -> board` (10 Hz) and `/cc/registration_status`. Registers only while the arm is still. The board tilt comes from the aligned depth (the tag fit's tilt was ~2° off in Session 1), so aligned depth must be on. Lock a pose with `ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard "{num_frames: 20, lock: true}"` from `scan_full`. |
 | `ros2 run cc_registration check_registration [--holes ...]` | no (you freedrive) | After locking: touch holes with the closed fingertips; prints the horizontal error vs the capture radius and the height error. Writes `check_registration_<t>.yaml`. |
@@ -116,7 +126,8 @@ If the pendant slider is locked in remote control, set it with
 | `gripper.yaml` | you (calipers/ruler) | Same as above; `r_corridor` and heights are recomputed |
 | `board_physical.yaml` | you (wood thickness, insert) | Same as above |
 | `camera_extrinsics.yaml` | `handeye_calibrate` | Restart T2 |
-| `named_poses.yaml` | `capture_pose` | none |
+| `named_poses.yaml` | `capture_pose` | none (poses are board-relative, so moving the board does not invalidate them) |
+| `gripper_calibration.yaml` | `gripper calibrate` | none |
 | `board_placement.yaml` | `touch_board` | Tape the board outline on the table |
 
 ```bash
