@@ -3,21 +3,19 @@
 # applies T_base_board = T_registration * T_correction to the live TF.
 # Set enabled: false (or delete the file) to use the raw registration.
 # Re-measure after a new hand-eye calibration or a new scan pose.
-# Refit 2026-12-08 from check_registration_20261208_134831 using holes 60 64 56 0 120 only:
-# the 10 touch duplicated 120 (Enter pressed twice) and the 110 touch was hole 10.
 surface: lip
-holes: [60, 64, 56, 0, 120]
-dx_mm: 22.12
-dy_mm: -5.78
-dz_mm: 8.36
-dyaw_deg: -0.316
-rms_before_mm: 22.95
-rms_after_mm: 1.51
-max_after_mm: 2.2
+holes: [60, 64, 56, 0, 120, 10, 110]
+dx_mm: 15.08
+dy_mm: -4.83
+dz_mm: 10.13
+dyaw_deg: 1.059
+rms_before_mm: 16.61
+rms_after_mm: 1.14
+max_after_mm: 1.69
 T_correction:
-- [0.999985, 0.005517, 0.0, 0.022116]
-- [-0.005517, 0.999985, 0.0, -0.00578]
-- [0.0, 0.0, 1.0, 0.00836]
+- [0.999829, -0.018479, 0.0, 0.01508]
+- [0.018479, 0.999829, 0.0, -0.004831]
+- [0.0, 0.0, 1.0, 0.010134]
 - [0.0, 0.0, 0.0, 1.0]
-captured: 20261208_134831_refit
+captured: '20261208_151109'
 enabled: true
