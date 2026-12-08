@@ -30,7 +30,8 @@ def make_frames(root, board, T_base_board, hide=()):
         g = synth.render(board, T_cam_board, hide_tags=hide, seed=i)
         Image.fromarray(np.stack([g] * 3, axis=-1)).save(os.path.join(d, f'color_{i}.png'))
         dep = synth.render_depth(board, T_cam_board, noise_m=0.001, seed=i)
-        Image.fromarray(np.round(dep * 1000).astype(np.uint16)).save(os.path.join(d, f'depth_{i}.png'))
+        Image.fromarray(np.round(dep * 1000).astype(np.uint16)).save(
+            os.path.join(d, f'depth_{i}.png'))
         frames.append({'index': i, 'color_png': f'color_{i}.png', 'depth_png': f'depth_{i}.png'})
     K = synth.DEFAULT_K
     fy = {'bag': 'bag_a', 'frames': frames, 'depth_scale_m_per_unit': 0.001,

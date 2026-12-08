@@ -96,8 +96,10 @@ def main(argv=None):
             print(f'    id {i:4d}: {len(cs):2d}/{len(buf["img"])} frames, {px:.0f} px side, {side}'
                   f'  centre px ({c[:, 0].mean():.0f}, {c[:, 1].mean():.0f})')
     print('\nThe SMALLEST dictionary of the right bit size that finds all 3 tags is the one to use'
-          '\n(e.g. 5X5_50 / 5X5_100 / 5X5_250 all contain ids < 50). Measure the black border with'
-          '\na ruler; then edit src/cc_bringup/config/tags.yaml and regenerate board_geometry.yaml.')
+          '\n(e.g. 5X5_50 / 5X5_100 / 5X5_250 all contain ids < 50). '
+          'Measure the black border with'
+          '\na ruler; then edit src/cc_bringup/config/tags.yaml and regenerate '
+          'board_geometry.yaml.')
     spin.shutdown()
     return 0
 

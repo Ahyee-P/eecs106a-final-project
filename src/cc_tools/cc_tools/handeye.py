@@ -48,7 +48,8 @@ def report(res):
             ('max_pair_rotation_deg', res['max_pair_rotation_deg'], 'largest wrist rotation'),
             ('rotation_axis_spread', res['rotation_axis_spread'], 'rotation-axis diversity 0..1')]
     for k, v, label in rows:
-        ok = v >= GOOD[k] if k in ('max_pair_rotation_deg', 'rotation_axis_spread') else v <= GOOD[k]
+        higher_is_better = k in ('max_pair_rotation_deg', 'rotation_axis_spread')
+        ok = v >= GOOD[k] if higher_is_better else v <= GOOD[k]
         print(f'  [{"OK " if ok else "BAD"}] {label:42s} {v:8.3f}  (target '
               f'{">=" if k.startswith(("max", "rotation_axis")) else "<="} {GOOD[k]})')
     print(f'  worst sample: pos {c["pos_max_mm"]:.2f} mm, rot {c["rot_max_deg"]:.2f} deg, '
@@ -69,7 +70,8 @@ def compute(samples_doc, save_prompt=True):
     res = he.calibrate(samples, samples_doc['K'], samples_doc.get('dist'),
                        float(samples_doc['marker_length']))
     report(res)
-    if save_prompt and input('\nWrite camera_extrinsics.yaml with this result? [y/N] ').lower() == 'y':
+    if save_prompt and input('\nWrite camera_extrinsics.yaml with this result? [y/N] '
+                             ).lower() == 'y':
         xyz, q = tf.T_to_xyz_quat(res['X'])
         c = res['consistency']
         data = {

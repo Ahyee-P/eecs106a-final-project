@@ -115,7 +115,8 @@ def _single_tag_candidates(model, corners_px, K, dist):
     out = []
     for i in range(n):
         T_cam_tag = tf.rvec_tvec_to_T(rvecs[i], tvecs[i])
-        out.append((T_cam_tag @ T_tag_board, float(np.ravel(errs[i])[0]) if errs is not None else 0.0))
+        err = float(np.ravel(errs[i])[0]) if errs is not None else 0.0
+        out.append((T_cam_tag @ T_tag_board, err))
     return out
 
 

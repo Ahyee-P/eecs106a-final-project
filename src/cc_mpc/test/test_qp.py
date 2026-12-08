@@ -46,6 +46,7 @@ def test_warm_start_needs_fewer_iterations():
     assert warm.iters < cold.iters
 
 
+@pytest.mark.filterwarnings("ignore::PendingDeprecationWarning")
 def test_matches_osqp_on_random_qps():
     osqp = pytest.importorskip('osqp')
     from scipy import sparse

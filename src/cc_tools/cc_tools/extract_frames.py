@@ -103,7 +103,8 @@ def decode_image(buf):
     bigendian, step = r.u8(), r.u32()
     data = r.blob()
     if enc in ('rgb8', 'bgr8'):
-        a = np.frombuffer(data, np.uint8).reshape(height, step)[:, :width * 3].reshape(height, width, 3)
+        a = np.frombuffer(data, np.uint8).reshape(height, step)[:, :width * 3]
+        a = a.reshape(height, width, 3)
         if enc == 'bgr8':
             a = a[:, :, ::-1]
     elif enc in ('16UC1', 'mono16'):
@@ -152,8 +153,8 @@ def read_bag(db3):
     def rows(topic):
         if topic not in topics:
             return []
-        return con.execute('SELECT timestamp, data FROM messages WHERE topic_id=? ORDER BY timestamp',
-                           (topics[topic],)).fetchall()
+        return con.execute('SELECT timestamp, data FROM messages WHERE topic_id=? '
+                           'ORDER BY timestamp', (topics[topic],)).fetchall()
     return con, rows
 
 
@@ -190,7 +191,7 @@ def extract_bag(bag_dir, out_dir, n_frames):
     color, depth = rows(COLOR), rows(DEPTH)
     if not color or not depth:
         con.close()
-        print(f'  skip: no colour/depth messages')
+        print('  skip: no colour/depth messages')
         return None
     os.makedirs(out_dir, exist_ok=True)
 
@@ -231,7 +232,8 @@ def extract_bag(bag_dir, out_dir, n_frames):
         names = js[-1][1]
         pos = np.array([p for _, n, p in js if n == names and len(p) == len(names)])
         joints = {'names': names, 'position_mean': [round(float(v), 6) for v in pos.mean(0)],
-                  'position_max_dev': [round(float(v), 6) for v in np.abs(pos - pos.mean(0)).max(0)],
+                  'position_max_dev': [round(float(v), 6)
+                                       for v in np.abs(pos - pos.mean(0)).max(0)],
                   'samples': int(len(pos))}
 
     info = {}

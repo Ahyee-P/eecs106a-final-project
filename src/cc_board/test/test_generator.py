@@ -97,8 +97,8 @@ def test_frame_x_toward_slot1_tag_and_tags_120_apart(out):
 
 
 def test_tags_on_alternate_edge_midpoints(out):
-    O = np.array(out['outline'])
-    mids = [(O[k] + O[(k + 1) % 6]) / 2 for k in range(6)]
+    outline = np.array(out['outline'])
+    mids = [(outline[k] + outline[(k + 1) % 6]) / 2 for k in range(6)]
     hits = []
     for t in out['tags']:
         a = math.atan2(t['y'], t['x'])

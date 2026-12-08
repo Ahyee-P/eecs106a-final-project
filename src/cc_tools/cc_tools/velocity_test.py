@@ -184,8 +184,8 @@ def main(argv=None):
         print(f'\nABORT: {aborted}')
     finally:
         t_stop = time.monotonic()
-        while time.monotonic() - t_stop < 0.5 or (time.monotonic() - t_stop < 3.0
-                                                 and not js.is_still(0.3, 1e-3)):
+        while (time.monotonic() - t_stop < 0.5
+               or (time.monotonic() - t_stop < 3.0 and not js.is_still(0.3, 1e-3))):
             publish(0.0)
             time.sleep(dt)
         if switched:

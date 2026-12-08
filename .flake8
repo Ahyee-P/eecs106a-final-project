@@ -1,0 +1,5 @@
+# Lint the ROS packages: `python3 -m flake8` from the repo root.
+# tools/ (placement analysis) and docs/make_figures.py are standalone scripts, not linted.
+[flake8]
+max-line-length = 100
+exclude = .git,build,install,log,prevLabs,bags,__pycache__,tools,docs

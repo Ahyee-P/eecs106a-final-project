@@ -43,7 +43,8 @@ def load_T(d):
 
 def T_tool_cam_from_extrinsics(ext):
     if ext.get('parent_frame') != 'tool0':
-        raise ValueError(f"camera_extrinsics.yaml parent is {ext.get('parent_frame')}, expected tool0")
+        raise ValueError(f"camera_extrinsics.yaml parent is {ext.get('parent_frame')}, "
+                         'expected tool0')
     return tf.T_from_xyz_quat(ext['translation_m'], ext['quaternion_xyzw'])
 
 
@@ -80,7 +81,8 @@ def draw_overlay(rgb, board, res, T_cam_board, K, dist, text_lines):
     ang = np.linspace(0, 2 * np.pi, 20, endpoint=False)
     ring = r_hole * np.column_stack([np.cos(ang), np.sin(ang), np.zeros_like(ang)])
     for hid, (x, y) in enumerate(board.xy):
-        px = core.project_board_points(ring + [x, y, board.heights['lip_top']], T_cam_board, K, dist)
+        px = core.project_board_points(ring + [x, y, board.heights['lip_top']], T_cam_board, K,
+                                       dist)
         cv2.polylines(img, [np.round(px).astype(np.int32)], True, (0, 255, 0), 1, cv2.LINE_AA)
         if hid % 10 == 0:
             c = core.project_board_points([[x, y, 0.0]], T_cam_board, K, dist)[0]
@@ -94,7 +96,7 @@ def draw_overlay(rgb, board, res, T_cam_board, K, dist, text_lines):
             for u, v in res.detections[i]:
                 cv2.circle(img, (int(round(u)), int(round(v))), 3, (0, 0, 255), 1, cv2.LINE_AA)
     axes = core.project_board_points([[0, 0, 0], [0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1]],
-                                      T_cam_board, K, dist)
+                                     T_cam_board, K, dist)
     o = tuple(int(v) for v in np.round(axes[0]))
     for k, col in zip(range(1, 4), ((0, 0, 255), (0, 255, 0), (255, 0, 0))):
         cv2.line(img, o, tuple(int(v) for v in np.round(axes[k])), col, 2, cv2.LINE_AA)
@@ -222,13 +224,15 @@ def core_pose(T):
     xyz, q = tf.T_to_xyz_quat(T)
     yaw = float(np.degrees(np.arctan2(T[1, 0], T[0, 0])))
     tilt = float(np.degrees(np.arccos(np.clip(T[2, 2], -1, 1))))
-    return {'xyz_m': [round(float(v), 5) for v in xyz], 'quat_xyzw': [round(float(v), 6) for v in q],
+    return {'xyz_m': [round(float(v), 5) for v in xyz],
+            'quat_xyzw': [round(float(v), 6) for v in q],
             'yaw_deg': round(yaw, 3), 'tilt_deg': round(tilt, 3)}
 
 
 def summarise(reports, capture_radius_mm):
     L = ['# Board registration on recorded frames', '',
-         '| Bag | Layout | Frames valid | Tags | RMS px | Spread mm | vs touch_board xy / z mm, yaw deg '
+         '| Bag | Layout | Frames valid | Tags | RMS px | Spread mm '
+         '| vs touch_board xy / z mm, yaw deg '
          '| Touched holes: max horiz. error mm | Level source, raw fit tilt error deg '
          '| Depth plane offset mm / tilt deg |',
          '|---|---|---|---|---|---|---|---|---|---|']
@@ -248,7 +252,7 @@ def summarise(reports, capture_radius_mm):
             f"{vs['dxy_mm']:.1f} / {vs['dz_mm']:.1f}, {vs['dyaw_deg']:.2f}" if vs else '-',
             f"{max(t['dxy_mm'] for t in th):.1f}" if th else '-',
             '{}, {:.2f}'.format('/'.join(sorted({f['level_source'] for f in lv})),
-                               max(f['raw_fit_tilt_error_deg'] for f in lv)) if lv else '-',
+                                max(f['raw_fit_tilt_error_deg'] for f in lv)) if lv else '-',
             f"{np.median([d['offset_mm'] for d in dp]):.1f} / "
             f"{np.median([d['tilt_deg'] for d in dp]):.2f}" if dp else '-')
             + (f" **{r['error']}**" if r.get('error') else ''))
@@ -264,7 +268,8 @@ def summarise(reports, capture_radius_mm):
         for d in sorted({d for d, _ in loo}):
             vs = [v for dd, v in loo if dd == d]
             L.append(f"| {d} | {max(v['raw_xy_mm'] for v in vs):.1f} / "
-                     f"{max(v['raw_z_mm'] for v in vs):.1f} | {max(v['level_xy_mm'] for v in vs):.1f} / "
+                     f"{max(v['raw_z_mm'] for v in vs):.1f} | "
+                     f"{max(v['level_xy_mm'] for v in vs):.1f} / "
                      f"{max(v['level_z_mm'] for v in vs):.1f} |")
     return '\n'.join(L) + '\n'
 
@@ -272,7 +277,8 @@ def summarise(reports, capture_radius_mm):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('frames_dir', help='output folder of extract_frames (e.g. bags/session1_frames)')
+    ap.add_argument('frames_dir',
+                    help='output folder of extract_frames (e.g. bags/session1_frames)')
     ap.add_argument('--out', help='report folder (default <frames_dir>/registration_eval)')
     ap.add_argument('--extrinsics', help='camera_extrinsics.yaml (default: repo config)')
     ap.add_argument('--placement', help='board_placement.yaml (default: repo config)')
@@ -328,11 +334,13 @@ def main(argv=None):
                        default_flow_style=None, width=120)
     md = summarise(reports, float(board.data['insert']['capture_radius']) * 1e3)
     if overall:
-        md += (f"\n## All bags together\n\nBetween-bag spread {overall['between_bag_pos_spread_mm']:.2f} mm,"
+        md += (f"\n## All bags together\n\nBetween-bag spread "
+               f"{overall['between_bag_pos_spread_mm']:.2f} mm,"
                f" {overall['between_bag_rot_spread_deg']:.3f} deg (the board was not moved between "
                'bags, so this is the repeatability).\n')
         if overall.get('touched_holes'):
-            md += '\n| Touched hole | horiz. error mm | dx | dy | tip z - lip z mm |\n|---|---|---|---|---|\n'
+            md += ('\n| Touched hole | horiz. error mm | dx | dy | tip z - lip z mm |\n'
+                   '|---|---|---|---|---|\n')
             for t in overall['touched_holes']:
                 md += (f"| {t['hole']} | {t['dxy_mm']} | {t['dx_mm']} | {t['dy_mm']} | "
                        f"{t['dz_tip_minus_lip_mm']} |\n")

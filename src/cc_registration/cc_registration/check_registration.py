@@ -2,7 +2,8 @@
 
     # T1-T2 as usual (bringup), T3: ros2 run cc_registration board_registration
     ros2 run cc_tools go_to_pose scan_full
-    ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard "{num_frames: 20, lock: true}"
+    ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard \
+        "{num_frames: 20, lock: true}"
     ros2 run cc_registration check_registration                  # holes 60 64 56 0 120 10 110
     ros2 run cc_registration check_registration --holes 0 10 110 120 22 98
     ros2 run cc_registration check_registration --save           # also store the correction
@@ -80,7 +81,8 @@ def main(argv=None):
     try:
         for h in args.holes:
             board.check_id(h)
-            k = input(f'hole {h:3d} - touch, let go, Enter (s = skip, q = finish) > ').strip().lower()
+            k = input(f'hole {h:3d} - touch, let go, Enter (s = skip, q = finish) > ')
+            k = k.strip().lower()
             if k == 'q':
                 break
             if k == 's':
@@ -95,12 +97,15 @@ def main(argv=None):
             p = np.linalg.solve(T_bb, np.append(tip, 1.0))[:3]
             d = p[:2] - board.hole_xy(h)
             err = float(np.hypot(*d) * 1e3)
-            flag = 'OK' if err < capture * 1e3 / 3 else ('MARGINAL' if err < capture * 1e3 / 2 else 'BAD')
-            print(f'  horiz. error {err:5.1f} mm  (dx {d[0] * 1e3:+.1f}, dy {d[1] * 1e3:+.1f} board)'
+            cap_mm = capture * 1e3
+            flag = 'OK' if err < cap_mm / 3 else ('MARGINAL' if err < cap_mm / 2 else 'BAD')
+            print(f'  horiz. error {err:5.1f} mm  (dx {d[0] * 1e3:+.1f}, '
+                  f'dy {d[1] * 1e3:+.1f} board)'
                   f'  tip z above wood {p[2] * 1e3:+.1f} mm  tilt {tilt:.1f} deg  -> {flag}')
             rows.append({'hole': h, 'horiz_error_mm': round(err, 2),
                          'd_board_mm': [round(float(v) * 1e3, 2) for v in d],
-                         'tip_z_board_mm': round(float(p[2]) * 1e3, 2), 'tool_tilt_deg': round(tilt, 2),
+                         'tip_z_board_mm': round(float(p[2]) * 1e3, 2),
+                         'tool_tilt_deg': round(tilt, 2),
                          'tip_xyz_base_m': [round(float(v), 5) for v in tip],
                          'tip_board_m': [round(float(v), 5) for v in p]})
     except (KeyboardInterrupt, EOFError):

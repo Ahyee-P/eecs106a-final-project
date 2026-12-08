@@ -78,7 +78,8 @@ def main(argv=None):
     rho = placement.hole_radius_from_base(T, board.xy)
     print(f'\nbase_link -> board: x {T[0, 3]:+.4f}  y {T[1, 3]:+.4f}  z {T[2, 3]:+.4f} m, '
           f'yaw {fit["yaw_deg"]:+.2f} deg')
-    print(f'fit residuals (mm): {np.round(fit["residuals_mm"], 2).tolist()}  RMS {fit["rms_mm"]:.2f}'
+    print(f'fit residuals (mm): {np.round(fit["residuals_mm"], 2).tolist()}  '
+          f'RMS {fit["rms_mm"]:.2f}'
           f'  | tip z spread {fit["z_spread_mm"]:.1f} mm (board level?)')
     print(f'hole distance from base axis: {rho.min():.3f} .. {rho.max():.3f} m '
           f'(planned 0.263 .. 0.787; reach ~0.15 .. 0.90)')

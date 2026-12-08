@@ -74,7 +74,8 @@ def main(argv=None):
             row('FAIL', topic, 'no messages')
         else:
             st = 'PASS' if rs['hz'] >= min_hz else 'WARN'
-            row(st, topic, f'{rs["hz"]:.1f} Hz (min {min_hz:.0f}), max gap {rs["dt_max_ms"]:.0f} ms,'
+            row(st, topic, f'{rs["hz"]:.1f} Hz (min {min_hz:.0f}), '
+                f'max gap {rs["dt_max_ms"]:.0f} ms,'
                 f' age {np.nanmean(lag):.1f}/{np.nanmax(lag):.1f} ms mean/max')
 
     for a, b in TF_PAIRS:
