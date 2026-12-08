@@ -96,6 +96,14 @@ def test_runner_stops_on_stale_joint_states(setup):
     assert np.allclose(io.sent[-1], 0.0)
 
 
+def test_runner_aborts_on_io_fault(setup):
+    run, io = _runner(setup)
+    io.fault = lambda: (S.TRACKING_ERROR, 'speed scaling dropped') if io.t > 0.5 else None
+    code, msg, _ = run.run()
+    assert code == S.TRACKING_ERROR and 'speed scaling' in msg
+    assert np.allclose(io.sent[-1], 0.0)
+
+
 def test_runner_cancel_ramps_down(setup):
     run, io = _runner(setup, cancel_after=0.8)
     code, _, _ = run.run()

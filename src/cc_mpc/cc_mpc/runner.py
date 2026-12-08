@@ -9,6 +9,7 @@ io must provide:
     state()          (q (6,), age_s): latest measured joint positions and their age
     publish(v)       send a joint velocity command (6,)
     cancelled()      True to stop (action cancel / safety stop)
+    fault()          optional: None, or (code, message) to abort (e.g. speed scaling dropped)
     feedback(info)   optional, called after every MPC update
 
 Timing: the MPC is solved every dt (50 Hz). Between solves the command is the ramp
@@ -78,6 +79,9 @@ class SegmentRunner:
         while True:
             if io.cancelled():
                 return CANCELLED, 'cancelled'
+            f = io.fault() if hasattr(io, 'fault') else None
+            if f:
+                return f
             q, age = io.state()
             t = io.now() - t0
             if age > saf.c['stale_joint_s']:

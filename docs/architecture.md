@@ -1,21 +1,26 @@
-# Hardware-stack architecture (Phase 1)
+# Architecture
 
-Scope: everything needed for the hardware-complete milestone — register the board, report which
-hole holds which colour, and reliably move a ball from hole A to hole B. The game layer (Part B)
-is deliberately absent; it will only call `ScanBoard`, `RegisterBoard` and `MoveBall`.
+Scope: the whole system. The hardware stack registers the board, reports which hole holds
+which colour, and moves a ball from hole A to hole B, with an MPC for the precision segments.
+The game layer on top only calls `ScanBoard`, `MoveBall` and `GoToNamedPose`. The design was
+fixed in Phase 1; this document describes what is implemented.
 
 ## 1. Packages
 
-| Package | Type | Status | Contents |
-|---|---|---|---|
-| `cc_board` | ament_python | **done** | Pure-Python board geometry, DXF→YAML generator, runtime loader `BoardGeometry`, tests |
-| `cc_bringup` | ament_python | **config + bringup launch** | All YAML config (physical constants); `bringup.launch.py` |
-| `cc_tools` | ament_python | **Phase 2 + board-relative motion** | `camera_tf`, check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose (board-relative, `--hole N`), check_placement, gripper (commanded widths), touch_board, record_bag, layouts; pure-logic `ur_kin` (UR7e FK/IK), `reach` (placement check), `board_motion` |
-| `cc_interfaces` | ament_cmake | **defined, not yet built** | msgs / srvs / actions below |
-| `cc_registration` | ament_python | **Phase 3: written, tested offline; node not yet run** | `board_registration` node (joint PnP on all tags, tilt from the aligned-depth plane), `evaluate_registration` (offline, on `extract_frames` output), `check_registration` (touch-off check) |
-| `cc_perception` | ament_python | Phase 6 | `board_scan` node |
-| `cc_motion` | ament_python | Phase 4 | `move_ball` action server, `gripper` wrapper, named poses, planning scene |
-| `cc_mpc` | ament_python | Phase 5 | `mpc_controller` node + offline closed-loop simulator |
+| Package | Type | Contents |
+|---|---|---|
+| `cc_board` | ament_python | Pure-Python board geometry, DXF→YAML generator, runtime loader `BoardGeometry` |
+| `cc_bringup` | ament_python | All YAML config (§8); `bringup.launch.py` (camera, camera TF, registration, MoveIt/RViz) and `game.launch.py` (adds the robot nodes) |
+| `cc_interfaces` | ament_cmake | msgs / srvs / actions (§3) |
+| `cc_tools` | ament_python | Session tools (check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose, check_placement, gripper, touch_board, record_bag, extract_frames, layouts); pure-logic libraries: `ur_kin` (UR7e FK/Jacobian/IK), `reach` (placement check), `board_motion` (path check), `board_pose` (live board pose + touch correction), `metrics` (segment scoring) |
+| `cc_registration` | ament_python | `board_registration` node (joint PnP on all tags, tilt from the aligned-depth plane), `evaluate_registration` (offline), `check_registration` (touch-off check and correction) |
+| `cc_perception` | ament_python | `board_scan` node (`/cc/scan_board`): per-hole empty / colour from the scan image; `perception_offline` (calibrate / evaluate on labelled frames) |
+| `cc_motion` | ament_python | `move_ball` node (MoveBall, GoToNamedPose, safety stop), board-relative planner, gripper back-ends (URCap socket / toggle), `cc` test CLI |
+| `cc_mpc` | ament_python | `mpc_controller` node (`/cc/mpc_segment`), LTV-MPC, own ADMM QP solver, safety layer, `mpc_sim` (offline comparison with the baseline). Design: [mpc_design.md](mpc_design.md) |
+| `cc_game` | ament_python | Rules, players (human / robot / greedy AI), orchestrator, `play` (robot or terminal), `simulate` |
+
+Tests: every package has pure-logic unit tests that run without ROS (`python3 -m pytest
+src/<package>/test`); the ROS nodes' sequencing is tested with stand-ins for rclpy.
 
 Lab code is reused by porting it into these packages (conflict markers resolved to the HEAD
 side), not by depending on `prevLabs/`.
@@ -27,7 +32,7 @@ world
  └─ base_link                                   (UR driver / robot_state_publisher)
      ├─ base ── tool0_controller                (UR driver, 500 Hz, controller's own FK)
      ├─ ... shoulder_link ... wrist_3_link ── flange ── tool0
-     │                                                 ├─ gripper_tip        [static, cc_motion: gripper.yaml flange_to_tip_m]
+     │                                                 ├─ gripper_tip        [not published: code uses gripper.yaml flange_to_tip_m]
      │                                                 └─ camera_link        [static, cc_bringup: camera_extrinsics.yaml]
      │                                                     ├─ camera_color_frame ── camera_color_optical_frame   (realsense2_camera)
      │                                                     └─ camera_depth_frame ── camera_depth_optical_frame   (realsense2_camera)
@@ -60,8 +65,13 @@ world
 | `/cc/move_ball` (`MoveBall`) | action | move_ball | orchestrator, CLI | from_hole → to_hole; stage feedback; error code; per-segment metrics |
 | `/cc/mpc_segment` (`MpcSegment`) | action | mpc_controller | MoveBall only | one precision segment: DESCEND_TO_GRASP, LIFT_OUT, DESCEND_TO_RELEASE, RETREAT |
 | `/cc/go_to_named_pose` (`GoToNamedPose`) | action | move_ball | orchestrator, CLI | home, scan poses |
-| `/cc/safety_stop` (`std_srvs/Trigger`) | srv | move_ball (+ mpc_controller) | anyone | cancel all goals, zero velocity, switch to trajectory controller, hold |
-| `/cc/gripper` (`control_msgs/GripperCommand`) | action | gripper | MoveBall | open/close to commanded widths. Wraps `cc_tools.gripper.Gripper`, which talks to the Robotiq URCap server on the controller (TCP 63352: position, speed, force, position feedback, object detection). The lab `/toggle_gripper` (full open/close only, no feedback) is the fallback. |
+| `/cc/safety_stop` (`std_srvs/Trigger`) | srv | move_ball | anyone (`cc stop`) | cancel all goals (including a running MPC segment), hold; clears the "holding" state |
+| `/cc/mpc_stop` (`std_srvs/Trigger`) | srv | mpc_controller | anyone | stop the running MPC segment: ramp to zero, switch back |
+
+The gripper is driven inside `move_ball` (`cc_motion/grippers.py`), not through a separate
+action: `SocketGripper` wraps `cc_tools.gripper.Gripper`, which talks to the Robotiq URCap
+server on the controller (TCP 63352: position, speed, force, position feedback, object
+detection); `ToggleGripper` uses the lab `/toggle_gripper` (full open/close, no feedback).
 
 One generic `MpcSegment` action replaces three separate actions: the four segments share the
 same model, constraints, safety layer and metrics; only the start/goal heights and gripper state
@@ -78,29 +88,43 @@ Heights from `board_geometry.yaml` (fingertip z above the wood):
 `min_tip` (floor) 5.6 mm.
 
 ```
-CHECKS            ids valid, from != to, registration valid; optional pre-scan of both holes
-OPEN_GRIPPER      to open_width (33.4 mm, gripper.yaml states; not the full 50 mm)
-TRANSIT_TO_PICK   MoveIt (scaled JTC): above from_hole at safe_transit_tip, jaw yaw from config,
-                  then straight down to mpc_handoff_tip
-DESCEND_TO_GRASP  MPC segment (or baseline Cartesian) → grasp_tip           ┐ precision
-CLOSE_GRIPPER     to 18 mm at low force: stops on the ball, OBJ=2 = held   │ phases,
-LIFT_OUT          MPC segment → mpc_handoff_tip                              │ corridor
-TRANSIT_TO_PLACE  MoveIt: safe_transit_tip above to_hole → mpc_handoff_tip   │ r_corridor
-DESCEND_TO_RELEASE MPC segment → release_tip                                 │ and floor
-OPEN_TO_RELEASE   open; the cone centres the ball                            │ enforced
-RETREAT           MPC segment → mpc_handoff_tip                              ┘
-RETURN            MoveIt to the scan/home pose
-VERIFY            optional ScanBoard of from/to holes
+CHECKS             ids valid, from != to, board pose fresh, placement OK, gripper available
+OPEN_GRIPPER       to open_width (33.4 mm, gripper.yaml states; not the full 50 mm)
+TRANSIT_TO_PICK    joint move (scaled JTC) to above from_hole at safe_transit_tip, jaws on a
+                   lattice direction, then straight down to mpc_handoff_tip
+DESCEND_TO_GRASP   precision segment (baseline or MPC) → grasp_tip           ┐ precision
+CLOSE_GRIPPER      to 18 mm at low force: stops on the ball, OBJ=2 = held    │ segments:
+LIFT_OUT           precision segment → mpc_handoff_tip (socket: still held?)  │ corridor
+TRANSIT_TO_PLACE   up, joint move above to_hole, down to mpc_handoff_tip      │ r_corridor
+DESCEND_TO_RELEASE precision segment → release_tip                            │ (funnel above
+OPEN_TO_RELEASE    open; the cone centres the ball                            │ the balls)
+RETREAT            precision segment → mpc_handoff_tip                        ┘ and floor
+RETURN             joint move to return_pose (scan_full)
+VERIFY             optional ScanBoard: from empty, to holds the colour
 ```
 
-A per-segment config flag (`controller: mpc | baseline`) selects the implementation; the MoveBall
-goal can override it. If an MPC segment aborts, MoveBall stops (no automatic mid-segment
-fallback — the arm is in an unknown state near the balls); the orchestrator decides on retry.
+* **Planning** (`cc_motion/plan.py`) is done once per move, before anything moves, against
+  the live board pose: own IK (`ur_kin`), board-relative targets, path check
+  (`board_motion`), and a refusal if anything fails. MoveIt is not used: the moves are short,
+  vertical lines plus joint moves whose only obstacle is the board plane, which the path check
+  covers.
+* **Baseline precision segment:** dense Cartesian waypoints on the hole axis (2.5 mm apart,
+  trapezoid at 25 mm/s), each solved by IK and sent as one trajectory with velocities (cubic
+  interpolation in the controller); the interpolated path stays within 0.3 mm of the axis.
+* **Controller per segment:** `motion.yaml` → `move_ball.controller` (`baseline | mpc`); the
+  MoveBall goal can override it. If the MPC refuses **before moving** (not at the start,
+  speed slider, controller switch, board), that segment runs on the baseline
+  (`mpc_fallback_before_motion`). An MPC abort mid-segment fails the move.
+* **Grasp retries** (socket gripper only: needs the held/not-held feedback): reopen, go
+  1 mm lower (`grasp_retry_z_offsets_m`), close again. A ball lost after the lift fails the
+  move with `robot_holding_ball: false`.
+* Every precision segment is scored by `cc_tools.metrics` (same code for both controllers)
+  and every move is appended to `bags/moves/moves_<date>.jsonl`.
 
 ## 5. Controller-switching strategy
 
 * Two controllers, never active together: `scaled_joint_trajectory_controller` (resting
-  default; MoveIt transit and the baseline) and `forward_velocity_controller` (MPC streaming,
+  default; transit joint moves and the baseline) and `forward_velocity_controller` (MPC streaming,
   `/forward_velocity_controller/commands`, `Float64MultiArray` in joint order
   shoulder_pan … wrist_3).
 * **Ownership:** `mpc_controller` switches *into* velocity mode when an `MpcSegment` goal starts
@@ -111,18 +135,18 @@ fallback — the arm is in an unknown state near the balls); the orchestrator de
   STRICT, activate_asap, 2 s timeout) → confirm with `list_controllers` → stream.
   The lab7 approach of shelling out to `ros2 control switch_controllers` is replaced by the
   typed service call (lab5/lab3 pattern).
-* **Switch-out (every exit path, including exceptions and cancel):** publish zero velocity until
-  |q̇| < ε (bounded time) → switch back. If switching back fails, the node raises a latched
-  safety fault and MoveBall returns `SAFETY_STOP`.
-* **Rates:** UR driver runs at 500 Hz; the MPC at 50 Hz (dt = 20 ms, N = 20 — Phase 0 benchmark:
-  1.2 ms mean / 4.8 ms worst solve on a laptop). The forward velocity controller holds the last
-  command between MPC ticks, so the watchdog zeroes the command if a tick is late
-  (> 1.5 dt) or `/joint_states` is older than 2 dt.
+* **Switch-out (every exit path, including exceptions and cancel):** ramp the command to zero
+  at the acceleration limit, publish zeros, switch back (3 tries). If switching back fails,
+  the result is `CONTROLLER_SWITCH_FAILED` and the node logs the exact `ros2 control` command.
+* **Rates:** UR driver runs at 500 Hz; the MPC at 50 Hz (dt = 20 ms, N = 20; about 5–7 ms per
+  step on a laptop, see [mpc_design.md](mpc_design.md)), with the velocity ramp between
+  updates streamed at 250 Hz. A solve later than 1.5 dt counts as a deadline miss (more than
+  3 abort); `/joint_states` older than 2 dt aborts.
 * **Session 1 results** ([session1_results.md](session1_results.md)): switching takes ~20 ms,
   `/joint_states` runs at 500 Hz with ~1 ms age, and command → motion latency is ~10 ms (50 %
   response). **Velocity commands are scaled by the robot's speed scaling** (pendant slider ×
-  safety): gain 0.20 at 20 %, 1.00 at 100 %. `mpc_controller` must check
-  `/speed_scaling_state_broadcaster/speed_scaling` == 100 before switching in, and abort if it
+  safety): gain 0.20 at 20 %, 1.00 at 100 %. `mpc_controller` checks
+  `/speed_scaling_state_broadcaster/speed_scaling` == 100 before switching in, and aborts if it
   drops while streaming.
 
 ## 6. Camera
@@ -139,8 +163,14 @@ Wrist mount (decided; same lab mount). Recommended use:
   (named poses are stored as tool0 in the board frame, holes come from `board_geometry.yaml`).
   Register at the scan pose and lock for a game; re-register (`check_placement`) whenever the
   board may have moved.
-* Black inserts: black balls vs empty divots cannot rely on colour; depth (ball top 18.5 mm above
-  the lip) is the primary occupancy cue — characterise D435i depth on glass in Session 1 data.
+* **Perception** (`cc_perception`): each hole is projected into the scan image (registration
+  from the tags in that image). Black balls vs the black inserts cannot rely on colour, and
+  D435i depth on glass is weak, so occupancy uses the **specular highlight** of the glass ball
+  (99th-percentile lightness in the hole region) together with brightness spread and the local
+  depth step (ball cap vs ring), combined by a linear discriminant; the colour of an occupied
+  hole is the nearest class (Mahalanobis distance in Lab). Several frames are fused per scan.
+  On the Session 1 frames: 100 % leave-one-bag-out (2178 hole observations, 6 layouts, one
+  lighting condition); the model is `perception_model.yaml`.
 * **Session 1:** the single high pose `scan_full` (tool0 ~0.8 m above the wood) sees all 3 tags
   and all 121 holes, so the three-pose fallback is not needed. All labelled bags use it.
 
@@ -163,7 +193,12 @@ height and tilt are still enforced.
 (0.009, 0.512) m in `base_link`, yaw 88.9°, wood top at z = −0.208 m. Holes at
 r ∈ [0.283, 0.809] m: passes with 3.3 cm near and 6.1 cm far margin.
 
-## 7a. Commanded arm moves (`go_to_pose`, until MoveIt named poses exist)
+**Touch correction:** Session 1 found 3–8 mm horizontal and 3–5 mm vertical error between
+the camera registration and touched holes (mostly hand-eye error), against a 3 mm grasp
+corridor. `check_registration --save` fits a board-frame correction (dx, dy, dyaw, dz) from
+touched holes; `cc_tools.board_pose` applies it to the live TF for every motion tool.
+
+## 7a. Commanded arm moves (`go_to_pose`)
 
 * Target: `T_base_tool0 = T_base_board(now) · T_board_tool0` (named pose) or tool-down above a
   hole. IK (`ur_kin`, damped least squares, POE model within ~1.2 mm of the robot's TF) is
@@ -179,16 +214,21 @@ r ∈ [0.283, 0.809] m: passes with 3.3 cm near and 6.1 cm far margin.
 | File | Contents |
 |---|---|
 | `board_physical.yaml` | DXF path/layers/tolerances, wood, insert, ball |
-| `tags.yaml` | ArUco dictionary, marker length, id per slot, rotation (**all placeholders**) |
+| `tags.yaml` | ArUco dictionary, marker length, id per slot, rotation (measured in Session 1) |
 | `gripper.yaml` | Hand-E stroke, finger width/thickness/length, flange-to-tip, friction, commanded `states` (open/closed width, speed, force), URCap `socket`, jaw axis, interface |
 | `gripper_calibration.yaml` | **written by `gripper calibrate`**: position register <-> fingertip gap |
-| `motion.yaml` | grasp clearance and heights, safety margins, handoff/transit heights, `go_to_pose` speed/acceleration/path-check limits |
+| `motion.yaml` | grasp clearance and heights, safety margins, handoff/transit heights, `go_to_pose` limits, `move_ball` (gripper back-end, controller per segment, speeds, retries, return pose) |
+| `mpc.yaml` | MPC weights, limits, funnel, solver; safety-layer limits; node rates and checks |
+| `trials.yaml` | out-and-back move pairs for `cc sequence` |
+| `game.yaml` | players, colours, seating, rules options, orchestrator settings |
+| `perception.yaml` | camera topics, hole-feature settings, calibration options, label corrections |
+| `perception_model.yaml` | **written by `perception_offline calibrate`**: occupancy discriminant and colour classes |
 | `placement.yaml` | reach band (r_min/r_max), yaw tolerance (Matt's placement-check design) |
 | `registration.yaml` | camera topics, fit, filter, prior (sanity check), node rate |
+| `registration_correction.yaml` | **written by `check_registration --save`**: touch correction of the registration |
 | `named_poses.yaml` | **written by `capture_pose`**: poses relative to the board (`frame: board`) or fixed joints (`frame: base`) |
 | `camera_extrinsics.yaml`, `board_placement.yaml` | **written by** `handeye_calibrate`, `touch_board` |
 | `board_geometry.yaml` | **generated** — never edit; `python3 -m cc_board.generate` |
 
 Placeholders are listed in each file's `unverified:` key and copied into
 `board_geometry.yaml → meta.unverified_inputs`, so nothing silently depends on a guessed value.
-Later phases add `controllers.yaml`, `mpc.yaml`, `perception.yaml`.

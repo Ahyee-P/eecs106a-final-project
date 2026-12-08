@@ -1,10 +1,12 @@
 # User guide: what to run, where, and why
 
-This guide covers everything that exists so far: Phases 0–3 (board registration) and
-board-relative motion (placement check, board-relative poses, commanded gripper widths). It
-will grow as later phases add nodes. **The board is not in a fixed place**: it moves between
-sessions and may be bumped during one, so every session starts with section 3a. For the robot-session timeline, see [session1_checklist.md](session1_checklist.md); for
-what Session 1 measured and what is still open, see [session1_results.md](session1_results.md).
+This guide covers the whole stack: calibration tools, board registration, board-relative
+motion, the robot nodes (`move_ball`, `board_scan`, `mpc_controller`), the `cc` test CLI and
+the game (`play`). **The board is not in a fixed place**: it moves between sessions and may be
+bumped during one, so every session starts with section 3a. Session timelines:
+[session1_checklist.md](session1_checklist.md) (done; results in
+[session1_results.md](session1_results.md)) and **[session2_checklist.md](session2_checklist.md)**
+(the final session).
 
 ## 0. Conventions
 
@@ -44,10 +46,10 @@ Regenerate them with `python3 docs/make_figures.py` after changing the DXF, the 
 |---|---|---|
 | host terminal | `distrobox enter ros2` | Enter the course ROS 2 Humble container |
 | container, `~/ros_workspaces` | `git clone git@github.com:Ahyee-P/eecs106a-final-project.git` | Get the repo (WS) |
-| WS | `git checkout feature/board-relative-motion` | Latest branch (Session 1 tools + registration + board-relative motion; nothing merged to `main` yet) |
+| WS | `git checkout main && git pull` | Everything is on `main` |
 | WS | `colcon build --symlink-install` | Build all packages (`prevLabs/` is ignored) |
 | WS | `source install/setup.bash` | Make the packages visible in this shell |
-| WS | `colcon test --packages-select cc_board cc_tools cc_registration && colcon test-result --verbose` | Unit tests (no robot needed) |
+| WS | `colcon test --packages-select cc_board cc_tools cc_registration cc_game cc_motion cc_mpc cc_perception && colcon test-result --verbose` | Unit tests (no robot needed) |
 
 Rebuild (`colcon build --symlink-install`) after adding or renaming files, or after changing
 `setup.py` or `package.xml`. Edits to existing Python or YAML files need no rebuild thanks to
@@ -62,8 +64,11 @@ Run from the **repo root**.
 | `pip3 install --user ezdxf numpy pyyaml scipy pytest` | Python deps for the generator and tests (`ezdxf` is not in the lab container by default) |
 | `cd src/cc_board && python3 -m cc_board.generate` | Regenerate `board_geometry.yaml` after editing the DXF or `tags.yaml`/`gripper.yaml`/`motion.yaml`/`board_physical.yaml` |
 | `cd src/cc_board && python3 -m cc_board.generate --check` | Fail if `board_geometry.yaml` is stale |
-| `python3 -m pytest src/cc_board/test` then `python3 -m pytest src/cc_tools/test` | Pure-logic unit tests. Run the two packages **separately**: their `conftest.py` files clash in one run. |
-| `python3 -m pytest src/cc_registration/test` | Registration tests (also separately) |
+| `python3 -m pytest src/<package>/test` | Pure-logic unit tests, one package per run (the `conftest.py` files clash in one run). No ROS needed: the ROS nodes' logic is tested with stand-ins. |
+| `PYTHONPATH=src/cc_board:src/cc_tools:src/cc_game python3 -m cc_game.play --sim` | Play against the greedy robot in the terminal |
+| `PYTHONPATH=src/cc_board:src/cc_tools:src/cc_game python3 -m cc_game.sim --games 200` | Robot-vs-robot games: termination and move statistics |
+| `PYTHONPATH=src/cc_mpc:src/cc_motion:src/cc_tools:src/cc_board python3 -m cc_mpc.sim --out docs/figures` | MPC vs baseline closed-loop simulation; figures and table ([mpc_design.md](mpc_design.md)) |
+| `PYTHONPATH=src/cc_perception:src/cc_registration:src/cc_tools:src/cc_board python3 -m cc_perception.offline evaluate bags/session1_frames` | Perception accuracy on labelled frames (`calibrate` refits `perception_model.yaml`) |
 | `PYTHONPATH=src/cc_registration:src/cc_tools:src/cc_board python3 -m cc_registration.evaluate bags/session1_frames` | Register the board in the frames from `extract_frames` and compare with the touch-off; writes `registration_eval/report.md` and overlays |
 | `python3 docs/make_figures.py` | Regenerate the hole map and layout pictures |
 | `PYTHONPATH=src/cc_tools:src/cc_board python3 -m cc_tools.layouts --show mixed_1 --ids` | Print a ball layout (Windows: use `;` instead of `:` in PYTHONPATH) |
@@ -74,7 +79,7 @@ Run from the **repo root**.
 | Terminal | Command | Kind | Purpose |
 |---|---|---|---|
 | T1 | `ros2 run ur7e_utils enable_comms` | own terminal, start first | Connects ROS to the UR7e (driver, controllers, `/joint_states`). Must stay running the whole session. |
-| T2 | `ros2 launch cc_bringup bringup.launch.py` | own terminal | RealSense with depth aligned to colour, the camera-mount TF (`camera_tf`), MoveIt and RViz. Add `launch_moveit:=false` for camera only. **Restart it after the hand-eye calibration** so the new mount is published. |
+| T2 | `ros2 launch cc_bringup game.launch.py` | own terminal | Everything: RealSense (depth aligned to colour), camera-mount TF, `board_registration`, MoveIt/RViz, and the robot nodes `board_scan`, `move_ball` and `mpc_controller`. Options: `gripper:=toggle`, `launch_mpc:=false`, `launch_rviz:=false`. `bringup.launch.py` is the same without the robot nodes (calibration work). **Restart it after the hand-eye calibration** so the new mount is published. |
 | T3 | tools in section 4 | tool terminal | One-shot scripts |
 | T4 | `ros2 run ur7e_utils freedrive` | own terminal, only while needed | Hand-guide the arm. **Ctrl+C it before** `velocity_test`, `go_to_pose` or any commanded motion. |
 | T3 | `ros2 run cc_tools gripper open` / `close` / `status` | tool terminal, needs T1 | **Gripper with custom widths** (see the note below and section 4). Fallback if the Robotiq socket is not reachable: `ros2 service call /toggle_gripper std_srvs/srv/Trigger {}` (each call flips full open ↔ full closed; the state is not reported). |
@@ -105,7 +110,7 @@ If the pendant slider is locked in remote control, set it with
 
 1. Put the board on the table with a **star valley facing the robot**, centre about 0.5 m from
    the base (the taped Session 1 outline is a good start, but it does not have to match).
-2. T1, T2 running; `ros2 run cc_registration board_registration` in its own terminal.
+2. T1 and T2 running (`board_registration` is part of the launch).
 3. Check the gripper: `ros2 run cc_tools gripper status` (should say `activated`).
 4. `ros2 run cc_tools go_to_pose scan_full`: board-relative, so it uses the last board pose. If
    there is no board TF yet, freedrive to a view of all three tags first, or add
@@ -113,8 +118,14 @@ If the pendant slider is locked in remote control, set it with
 5. `ros2 run cc_tools check_placement --lock`: re-registers and checks that every hole is
    reachable. If not, do what it says ("Slide it 4 cm straight away from the base", "Rotate it
    12 deg clockwise"), keep the arm still and press Enter, until it says PASS.
-6. Now `go_to_pose <name>` / `--hole N` and the gripper commands work relative to the board.
-   **If the board is bumped, repeat step 5.**
+6. Once per session (or after a new hand-eye calibration):
+   `ros2 run cc_registration check_registration --save`. Touch 7 empty holes with the closed
+   fingertips; it fits the camera-to-robot error (Session 1: 3–8 mm) and writes
+   `registration_correction.yaml`, which every motion tool applies on top of the live
+   registration. Check it with `go_to_pose --hole 60 --height 0.035`: the hole should sit
+   centred between the open fingertips.
+7. Now `go_to_pose <name>` / `--hole N`, `cc move` and the game work relative to the board.
+   **If the board is bumped, repeat step 5** (the correction moves with the board).
 
 ## 4. Tools (`cc_tools`; run in T3 from WS)
 
@@ -131,9 +142,25 @@ If the pendant slider is locked in remote control, set it with
 | `ros2 run cc_tools gripper open` / `close` / `width 30` / `status` / `calibrate` | gripper only | Custom open/closed widths, speed and force (see the gripper note in section 3). `close` reports whether a ball is held. |
 | `ros2 run cc_tools touch_board [--holes 60 64 56 0 120]` | no (you freedrive) | Touch the closed fingertips onto each (empty) hole to measure the board placement; where the holes are: [board_hole_map.svg](board_hole_map.svg). Letting the tips settle into the divot is fine: the cone centres them (x/y exact), and z comes out ~1 mm low. Keep the tool vertical (it prints the tilt). Writes `board_placement.yaml` and prints the reach range. Measure `flange_to_tip_m` first. |
 | `ros2 run cc_registration board_registration` | no | Publishes TF `base_link -> board` (10 Hz) and `/cc/registration_status`. Registers only while the arm is still. The board tilt comes from the aligned depth (the tag fit's tilt was ~2° off in Session 1), so aligned depth must be on. Lock a pose with `ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard "{num_frames: 20, lock: true}"` from `scan_full`. |
-| `ros2 run cc_registration check_registration [--holes ...]` | no (you freedrive) | After locking: touch holes with the closed fingertips; prints the horizontal error vs the capture radius and the height error. Writes `check_registration_<t>.yaml`. |
+| `ros2 run cc_registration check_registration [--holes ...] [--save]` | no (you freedrive) | After locking: touch holes with the closed fingertips; prints the horizontal error vs the capture radius and the height error, and (≥ 3 holes) the board-frame correction and the error left after it. `--save` writes `registration_correction.yaml` (applied by all motion tools; `enabled: false` turns it off). Writes `check_registration_<t>.yaml`. |
 | `ros2 run cc_tools layouts --list` / `--show NAME [--ids]` / `--moves NAME` | no | Ball layouts for labelled recordings, and the moves to get from one layout to the next. Pictures: [layouts/](layouts/) |
 | `ros2 run cc_tools record_bag --layout NAME --pose POSE [--duration 3] [--notes "..."]` | no | Short bag (colour, aligned depth, camera_info, TF, joint_states) plus `<name>.meta.yaml` with per-hole ground-truth labels. Hold the arm still. The labels come from the layout **name**, so the board must match it exactly; `--notes` does not change the labels. Restart T2 after a new hand-eye calibration **before** recording, because the camera mount in the bag comes from T2. |
+
+## 4a. Robot nodes and the game (need `game.launch.py` in T2)
+
+| Command | Moves robot? | Purpose / output |
+|---|---|---|
+| `ros2 run cc_motion cc plan 60 64` | no | Plans a ball move from hole 60 to 64 against the live board pose and prints the segments and duration |
+| `ros2 run cc_motion cc move 60 64 [--controller baseline\|mpc] [--verify]` | **yes** | One pick-and-place (MoveBall). Prints stages and per-segment metrics. Logged to `bags/moves/moves_<date>.jsonl`. |
+| `ros2 run cc_motion cc sequence src/cc_bringup/config/trials.yaml [--controller ...] [--repeat N]` | **yes** | Repeated trials (out-and-back pairs: the board ends as it started) |
+| `ros2 run cc_motion cc pose scan_full` / `cc scan` / `cc stop` | yes / no / stops | Named pose via move_ball; scan the board and print it; safety stop (cancels everything and clears the "holding" state) |
+| `ros2 run cc_game play [--no-perception] [--resume]` | **yes** | The game: robot (blue, near side) vs human (red, far side), per `game.yaml`. The robot scans after your move to see what changed; `--no-perception` = type moves as `from to`. `q` stops safely. Logged to `bags/games/`. |
+| `ros2 run cc_mpc mpc_controller` | via move_ball | The MPC action server (started by `game.launch.py`). Needs the speed slider at 100 %. Per-segment CSVs in `bags/mpc/`. Design and limits: [mpc_design.md](mpc_design.md). |
+
+Which controller runs the precision segments (the last 6 cm above a hole) is set per segment
+in `motion.yaml` → `move_ball.controller` (`baseline` or `mpc`); `--controller` overrides it
+for one command. If the MPC cannot start (slider, start pose, controller switch), move_ball
+runs that segment on the baseline instead.
 
 ## 5. After calibrating: config files to commit
 
@@ -148,10 +175,12 @@ If the pendant slider is locked in remote control, set it with
 | `named_poses.yaml` | `capture_pose` | none (poses are board-relative, so moving the board does not invalidate them) |
 | `gripper_calibration.yaml` | `gripper calibrate` | none |
 | `board_placement.yaml` | `touch_board` | Tape the board outline on the table |
+| `registration_correction.yaml` | `check_registration --save` | none (applied from the next motion command) |
+| `perception_model.yaml` | `perception_offline calibrate` | Restart `board_scan` |
 
 ```bash
 cd ~/ros_workspaces/eecs106a-final-project
-git add src/cc_bringup/config && git commit -m "Session 1 calibration results" && git push
+git add src/cc_bringup/config && git commit -m "Session calibration results" && git push
 ```
 
 ## 6. Troubleshooting
@@ -185,5 +214,13 @@ git add src/cc_bringup/config && git commit -m "Session 1 calibration results" &
   pendant, the IP is wrong (`--robot-ip`), or the port is blocked. Use `gripper toggle`
   (full open/close) meanwhile. **`not activated`**: activate from the pendant, or
   `gripper activate` with clear jaws (it opens and closes fully).
+* **`move_ball`: `gripper unavailable`**: restart T2 with `gripper:=toggle` (open the jaws
+  first: the toggle back-end assumes they start open, `move_ball.toggle_initial_state`).
+* **A move failed holding a ball** (`robot_holding_ball: true`): take the ball by hand
+  (`gripper open`), then `cc stop` to clear the state.
+* **MPC: `NOT_AT_START` / speed scaling**: slider to 100 %; that segment already ran on the
+  baseline. **Arm left on `forward_velocity_controller`**: `ros2 control switch_controllers
+  --deactivate forward_velocity_controller --activate scaled_joint_trajectory_controller`.
+* **Fingers land off-centre over a hole**: redo `check_registration --save` (section 3a step 6).
 * `<file>.bak` files next to the config are the tools' automatic backups of the previous
   version. They are git-ignored; delete them once the new values are committed.

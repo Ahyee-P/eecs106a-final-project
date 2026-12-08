@@ -92,6 +92,14 @@ class RosIO:
     def cancelled(self):
         return self.node.stop_flag or self.gh.is_cancel_requested
 
+    def fault(self):
+        """Abort if the speed scaling drops while streaming (it scales velocity commands)."""
+        need = float(self.node.node_cfg.get('require_speed_scaling', 100.0))
+        sc = self.node.speed_scaling
+        if need > 0 and sc is not None and sc < need - 0.5:
+            return S.TRACKING_ERROR, f'speed scaling dropped to {sc:.0f}% while streaming'
+        return None
+
     def feedback(self, info):
         now = time.monotonic()
         if now - getattr(self, '_last_fb', 0.0) < 0.1:      # 10 Hz is plenty
