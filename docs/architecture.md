@@ -10,7 +10,7 @@ is deliberately absent; it will only call `ScanBoard`, `RegisterBoard` and `Move
 |---|---|---|---|
 | `cc_board` | ament_python | **done** | Pure-Python board geometry, DXF→YAML generator, runtime loader `BoardGeometry`, tests |
 | `cc_bringup` | ament_python | **config + bringup launch** | All YAML config (physical constants); `bringup.launch.py` |
-| `cc_tools` | ament_python | **Phase 2** | `camera_tf`, check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose, touch_board, record_bag, layouts |
+| `cc_tools` | ament_python | **Phase 2 + board-relative motion** | `camera_tf`, check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose (board-relative, `--hole N`), check_placement, gripper (commanded widths), touch_board, record_bag, layouts; pure-logic `ur_kin` (UR7e FK/IK), `reach` (placement check), `board_motion` |
 | `cc_interfaces` | ament_cmake | **defined, not yet built** | msgs / srvs / actions below |
 | `cc_registration` | ament_python | **Phase 3: written, tested offline; node not yet run** | `board_registration` node (joint PnP on all tags, tilt from the aligned-depth plane), `evaluate_registration` (offline, on `extract_frames` output), `check_registration` (touch-off check) |
 | `cc_perception` | ament_python | Phase 6 | `board_scan` node |
@@ -54,14 +54,14 @@ world
 
 | Name | Kind | Server | Callers | Purpose |
 |---|---|---|---|---|
-| `/cc/registration_status` (`RegistrationStatus`) | topic | board_registration | MoveBall, scan, RViz | pose, RMS reprojection error, tags used, confidence, locked |
+| `/cc/registration_status` (`RegistrationStatus`) | topic | board_registration | MoveBall, scan, RViz | pose, RMS reprojection error, tags used, confidence, locked, `placement_ok` + `placement_message` (can the arm reach every hole; if not, how to move the board) |
 | `/cc/register_board` (`RegisterBoard`) | srv | board_registration | orchestrator, CLI | re-estimate (N frames) and optionally lock |
 | `/cc/scan_board` (`ScanBoard`) | srv | board_scan | orchestrator, MoveBall verify, CLI | per-hole `HoleState` (EMPTY / colour / UNKNOWN + confidence + depth height) |
 | `/cc/move_ball` (`MoveBall`) | action | move_ball | orchestrator, CLI | from_hole → to_hole; stage feedback; error code; per-segment metrics |
 | `/cc/mpc_segment` (`MpcSegment`) | action | mpc_controller | MoveBall only | one precision segment: DESCEND_TO_GRASP, LIFT_OUT, DESCEND_TO_RELEASE, RETREAT |
 | `/cc/go_to_named_pose` (`GoToNamedPose`) | action | move_ball | orchestrator, CLI | home, scan poses |
 | `/cc/safety_stop` (`std_srvs/Trigger`) | srv | move_ball (+ mpc_controller) | anyone | cancel all goals, zero velocity, switch to trajectory controller, hold |
-| `/cc/gripper` (`control_msgs/GripperCommand`) | action | gripper | MoveBall | open/close (wraps `/toggle_gripper`; Session 1 confirmed toggle-only, no width/force and no feedback, so the wrapper tracks the state itself; the requested width is ignored) |
+| `/cc/gripper` (`control_msgs/GripperCommand`) | action | gripper | MoveBall | open/close to commanded widths. Wraps `cc_tools.gripper.Gripper`, which talks to the Robotiq URCap server on the controller (TCP 63352: position, speed, force, position feedback, object detection). The lab `/toggle_gripper` (full open/close only, no feedback) is the fallback. |
 
 One generic `MpcSegment` action replaces three separate actions: the four segments share the
 same model, constraints, safety layer and metrics; only the start/goal heights and gripper state
@@ -79,11 +79,11 @@ Heights from `board_geometry.yaml` (fingertip z above the wood):
 
 ```
 CHECKS            ids valid, from != to, registration valid; optional pre-scan of both holes
-OPEN_GRIPPER      to open_width (33.4 mm)
+OPEN_GRIPPER      to open_width (33.4 mm, gripper.yaml states; not the full 50 mm)
 TRANSIT_TO_PICK   MoveIt (scaled JTC): above from_hole at safe_transit_tip, jaw yaw from config,
                   then straight down to mpc_handoff_tip
 DESCEND_TO_GRASP  MPC segment (or baseline Cartesian) → grasp_tip           ┐ precision
-CLOSE_GRIPPER     close (no width feedback: grasp is confirmed by VERIFY)  │ phases,
+CLOSE_GRIPPER     to 18 mm at low force: stops on the ball, OBJ=2 = held   │ phases,
 LIFT_OUT          MPC segment → mpc_handoff_tip                              │ corridor
 TRANSIT_TO_PLACE  MoveIt: safe_transit_tip above to_hole → mpc_handoff_tip   │ r_corridor
 DESCEND_TO_RELEASE MPC segment → release_tip                                 │ and floor
@@ -134,25 +134,45 @@ Wrist mount (decided; same lab mount). Recommended use:
   poses ~0.45 m above the board (each covering two star points + centre), fused using FK +
   hand-eye calibration. Hole classification projects known 3-D hole positions, so multiple views
   combine trivially.
-* Board is assumed static during a game: register at the scan pose, lock, and refresh only
-  before a scan or (stretch goal) just before final descent.
+* **The board moves between sessions, and may be bumped during one.** Nothing stores a
+  base-frame board position: every target is built from the live `base_link -> board` TF
+  (named poses are stored as tool0 in the board frame, holes come from `board_geometry.yaml`).
+  Register at the scan pose and lock for a game; re-register (`check_placement`) whenever the
+  board may have moved.
 * Black inserts: black balls vs empty divots cannot rely on colour; depth (ball top 18.5 mm above
   the lip) is the primary occupancy cue — characterise D435i depth on glass in Session 1 data.
 * **Session 1:** the single high pose `scan_full` (tool0 ~0.8 m above the wood) sees all 3 tags
   and all 121 holes, so the three-pose fallback is not needed. All labelled bags use it.
 
-## 7. Board placement (to confirm with MoveIt in Phase 4)
+## 7. Board placement and reach (implemented: `cc_tools/reach.py`)
 
-Kinematic reach with the tool pointing down is about ρ ∈ [0.15, 0.90] m from the base axis.
-Put a **star valley toward the robot**: e.g. board +x (slot-1 tag) pointing directly away from
-the base, board centre ≈ 0.49 m from the base axis. All holes are then at ρ ∈ [0.263, 0.787] m
-(~11 cm margin each side). With a star point toward the robot the margin drops to ~5 cm.
+Design and numbers: [placement_check.md](placement_check.md). The pan joint turns all the way
+round, so reach depends only on a hole's distance r from the base axis. With the tool pointing
+down, the singularity sweep gives **0.25 m <= r <= 0.87 m** for every hole (`placement.yaml`).
+Put a **star valley toward the robot**, board centre 0.48–0.57 m from the base axis; the yaw
+tolerance is about ±7°.
+
+The check also solves tool-down IK above every hole at grasp and transit height. If it fails it
+prints one instruction (rotate N°, or slide N cm away from / toward the base). It runs in
+`check_placement` (start of every session), in `board_registration` (status topic, every
+pose) and in `go_to_pose` (refuses hole targets). The registration's sanity prior no longer
+rejects a board that moved in x/y/yaw (`registration.yaml prior.position_fixed: false`);
+height and tilt are still enforced.
 
 **Session 1 placement** (`board_placement.yaml`, from `touch_board`, 3.6 mm RMS): centre at
-(0.009, 0.512) m in `base_link`, yaw 88.9° (slot-1 tag pointing away from the robot), wood top
-at z = −0.208 m. Holes are at ρ ∈ [0.283, 0.809] m: ~2 cm farther out than planned, still
-~9 cm inside the reach limit. The outline is taped on the table.
+(0.009, 0.512) m in `base_link`, yaw 88.9°, wood top at z = −0.208 m. Holes at
+r ∈ [0.283, 0.809] m: passes with 3.3 cm near and 6.1 cm far margin.
 
+## 7a. Commanded arm moves (`go_to_pose`, until MoveIt named poses exist)
+
+* Target: `T_base_tool0 = T_base_board(now) · T_board_tool0` (named pose) or tool-down above a
+  hole. IK (`ur_kin`, damped least squares, POE model within ~1.2 mm of the robot's TF) is
+  solved relative to the captured configuration, which cancels the model error there.
+* Timing: one quintic segment per waypoint, peak 0.8 rad/s and 1.5 rad/s² (`motion.yaml`).
+* Path check: the straight joint path must keep the fingertips >= 4 cm and the elbow/wrists/
+  flange >= 8 cm above the board plane (extended over the table). If it sags, the move goes up
+  along the board normal to 12 cm, across, and down. Joint moves over 150° are refused.
+  Nothing else (self-collision, camera, cables, obstacles) is checked.
 
 ## 8. Configuration reference (`src/cc_bringup/config/`)
 
@@ -160,11 +180,15 @@ at z = −0.208 m. Holes are at ρ ∈ [0.283, 0.809] m: ~2 cm farther out than 
 |---|---|
 | `board_physical.yaml` | DXF path/layers/tolerances, wood, insert, ball |
 | `tags.yaml` | ArUco dictionary, marker length, id per slot, rotation (**all placeholders**) |
-| `gripper.yaml` | Hand-E stroke, finger width/thickness/length, flange-to-tip, friction, interface |
-| `motion.yaml` | grasp clearance and heights, safety margins, handoff/transit heights |
+| `gripper.yaml` | Hand-E stroke, finger width/thickness/length, flange-to-tip, friction, commanded `states` (open/closed width, speed, force), URCap `socket`, jaw axis, interface |
+| `gripper_calibration.yaml` | **written by `gripper calibrate`**: position register <-> fingertip gap |
+| `motion.yaml` | grasp clearance and heights, safety margins, handoff/transit heights, `go_to_pose` speed/acceleration/path-check limits |
+| `placement.yaml` | reach band (r_min/r_max), yaw tolerance (Matt's placement-check design) |
+| `registration.yaml` | camera topics, fit, filter, prior (sanity check), node rate |
+| `named_poses.yaml` | **written by `capture_pose`**: poses relative to the board (`frame: board`) or fixed joints (`frame: base`) |
+| `camera_extrinsics.yaml`, `board_placement.yaml` | **written by** `handeye_calibrate`, `touch_board` |
 | `board_geometry.yaml` | **generated** — never edit; `python3 -m cc_board.generate` |
 
 Placeholders are listed in each file's `unverified:` key and copied into
 `board_geometry.yaml → meta.unverified_inputs`, so nothing silently depends on a guessed value.
-Later phases add `controllers.yaml`, `mpc.yaml`, `named_poses.yaml`, `camera_extrinsics.yaml`,
-`perception.yaml`.
+Later phases add `controllers.yaml`, `mpc.yaml`, `perception.yaml`.

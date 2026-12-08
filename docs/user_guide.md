@@ -1,7 +1,9 @@
 # User guide: what to run, where, and why
 
-This guide covers everything that exists so far (Phases 0–2). It will grow as later phases add
-nodes. For the robot-session timeline, see [session1_checklist.md](session1_checklist.md); for
+This guide covers everything that exists so far: Phases 0–3 (board registration) and
+board-relative motion (placement check, board-relative poses, commanded gripper widths). It
+will grow as later phases add nodes. **The board is not in a fixed place**: it moves between
+sessions and may be bumped during one, so every session starts with section 3a. For the robot-session timeline, see [session1_checklist.md](session1_checklist.md); for
 what Session 1 measured and what is still open, see [session1_results.md](session1_results.md).
 
 ## 0. Conventions
@@ -42,10 +44,10 @@ Regenerate them with `python3 docs/make_figures.py` after changing the DXF, the 
 |---|---|---|
 | host terminal | `distrobox enter ros2` | Enter the course ROS 2 Humble container |
 | container, `~/ros_workspaces` | `git clone git@github.com:Ahyee-P/eecs106a-final-project.git` | Get the repo (WS) |
-| WS | `git checkout feature/phase2-session1-tools` | Branch with the Session 1 tools (until merged) |
+| WS | `git checkout feature/board-relative-motion` | Latest branch (Session 1 tools + registration + board-relative motion; nothing merged to `main` yet) |
 | WS | `colcon build --symlink-install` | Build all packages (`prevLabs/` is ignored) |
 | WS | `source install/setup.bash` | Make the packages visible in this shell |
-| WS | `colcon test --packages-select cc_board cc_tools && colcon test-result --verbose` | Unit tests (no robot needed) |
+| WS | `colcon test --packages-select cc_board cc_tools cc_registration && colcon test-result --verbose` | Unit tests (no robot needed) |
 
 Rebuild (`colcon build --symlink-install`) after adding or renaming files, or after changing
 `setup.py` or `package.xml`. Edits to existing Python or YAML files need no rebuild thanks to
@@ -99,6 +101,21 @@ commands too**. Check it before `velocity_test` or anything that streams velocit
 If the pendant slider is locked in remote control, set it with
 `ros2 service call /io_and_status_controller/set_speed_slider ur_msgs/srv/SetSpeedSliderFraction "{speed_slider_fraction: 1.0}"`.
 
+## 3a. Start of every session: where is the board?
+
+1. Put the board on the table with a **star valley facing the robot**, centre about 0.5 m from
+   the base (the taped Session 1 outline is a good start, but it does not have to match).
+2. T1, T2 running; `ros2 run cc_registration board_registration` in its own terminal.
+3. Check the gripper: `ros2 run cc_tools gripper status` (should say `activated`).
+4. `ros2 run cc_tools go_to_pose scan_full`: board-relative, so it uses the last board pose. If
+   there is no board TF yet, freedrive to a view of all three tags first, or add
+   `--board-source placement` (uses `board_placement.yaml`, the Session 1 touch-off).
+5. `ros2 run cc_tools check_placement --lock`: re-registers and checks that every hole is
+   reachable. If not, do what it says ("Slide it 4 cm straight away from the base", "Rotate it
+   12 deg clockwise"), keep the arm still and press Enter, until it says PASS.
+6. Now `go_to_pose <name>` / `--hole N` and the gripper commands work relative to the board.
+   **If the board is bumped, repeat step 5.**
+
 ## 4. Tools (`cc_tools`; run in T3 from WS)
 
 | Command | Moves robot? | Purpose / output |
@@ -123,7 +140,9 @@ If the pendant slider is locked in remote control, set it with
 | File | Written by | Then |
 |---|---|---|
 | `tags.yaml` | you (from `identify_tags` + ruler) | Clear its `unverified:` entries, then `python3 -m cc_board.generate` |
-| `gripper.yaml` | you (calipers/ruler) | Same as above; `r_corridor` and heights are recomputed |
+| `gripper.yaml` | you (calipers/ruler) | Same as above; `r_corridor` and heights are recomputed. The `states:` block (open/closed width, speed, force) and `jaw_axis_in_tool0_deg` need no regeneration |
+| `motion.yaml` `go_to_pose:` | you | Speed, acceleration and path-check limits for `go_to_pose`; no regeneration |
+| `placement.yaml` | you (from `tools/placement_analysis`) | Reach band for the placement check |
 | `board_physical.yaml` | you (wood thickness, insert) | Same as above |
 | `camera_extrinsics.yaml` | `handeye_calibrate` | Restart T2 |
 | `named_poses.yaml` | `capture_pose` | none (poses are board-relative, so moving the board does not invalidate them) |
@@ -151,5 +170,20 @@ git add src/cc_bringup/config && git commit -m "Session 1 calibration results" &
 * **A bag folder has a `.db3` but no `metadata.yaml`** (recorder stopped uncleanly):
   `ros2 bag reindex bags/<session>/<bag folder>`, then check it with `ros2 bag info`.
 * **`ModuleNotFoundError: ezdxf`** when regenerating: `pip3 install --user ezdxf`.
+* **`check_placement` keeps failing after moving the board**: the registration is locked or
+  stale. It re-registers every round, so make sure all three tags are in view and the arm is
+  still; `registration FAILED: ... tilted` means the fit is bad (glare, a tag covered).
+* **`go_to_pose`: `no TF base_link->board`**: `board_registration` is not running, or has not
+  seen the tags yet. Freedrive to a view of the tags, or use `--board-source placement`.
+* **`go_to_pose`: `refusing: joint move of N deg`**: the target is a wrist (or other) turn of more
+  than 150° away, typically `scan_23` / `scan_2` (captured with wrist_3 rotated). Go through
+  `scan_full` first, or raise `max_joint_delta_deg` in `motion.yaml`.
+* **`go_to_pose`: `the joint path dips too close`** even via 12 cm: go to `scan_full` first.
+* **`go_to_pose` stops `N mm from target`** with N > 5: the model correction assumes the robot
+  near the captured pose; recapture the pose, or check that the registration is right.
+* **`gripper`: `cannot reach the Robotiq URCap server`**: the URCap is not running on the
+  pendant, the IP is wrong (`--robot-ip`), or the port is blocked. Use `gripper toggle`
+  (full open/close) meanwhile. **`not activated`**: activate from the pendant, or
+  `gripper activate` with clear jaws (it opens and closes fully).
 * `<file>.bak` files next to the config are the tools' automatic backups of the previous
   version. They are git-ignored; delete them once the new values are committed.
