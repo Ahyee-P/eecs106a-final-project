@@ -61,6 +61,8 @@ Run from the **repo root**.
 | `cd src/cc_board && python3 -m cc_board.generate` | Regenerate `board_geometry.yaml` after editing the DXF or `tags.yaml`/`gripper.yaml`/`motion.yaml`/`board_physical.yaml` |
 | `cd src/cc_board && python3 -m cc_board.generate --check` | Fail if `board_geometry.yaml` is stale |
 | `python3 -m pytest src/cc_board/test` then `python3 -m pytest src/cc_tools/test` | Pure-logic unit tests. Run the two packages **separately**: their `conftest.py` files clash in one run. |
+| `python3 -m pytest src/cc_registration/test` | Registration tests (also separately) |
+| `PYTHONPATH=src/cc_registration:src/cc_tools:src/cc_board python3 -m cc_registration.evaluate bags/session1_frames` | Register the board in the frames from `extract_frames` and compare with the touch-off; writes `registration_eval/report.md` and overlays |
 | `python3 docs/make_figures.py` | Regenerate the hole map and layout pictures |
 | `PYTHONPATH=src/cc_tools:src/cc_board python3 -m cc_tools.layouts --show mixed_1 --ids` | Print a ball layout (Windows: use `;` instead of `:` in PYTHONPATH) |
 | `PYTHONPATH=... python3 -m cc_tools.handeye --from-samples bags/session1/handeye_samples_<t>.yaml` | Recompute the hand-eye calibration from saved samples |
@@ -101,6 +103,8 @@ If the pendant slider is locked in remote control, set it with
 | `ros2 run cc_tools capture_pose <name> --note "..."` | no | Saves the current joints and tool pose to `named_poses.yaml` (e.g. `scan_high`, `scan_a`) |
 | `ros2 run cc_tools go_to_pose <name>` | **yes**, slow joint move | Replays a saved pose through the scaled trajectory controller. **No collision checking**: use it only between poses well above the board. Refuses moves over 90°. |
 | `ros2 run cc_tools touch_board [--holes 60 64 56 0 120]` | no (you freedrive) | Touch the closed fingertips onto each (empty) hole to measure the board placement; where the holes are: [board_hole_map.svg](board_hole_map.svg). Letting the tips settle into the divot is fine: the cone centres them (x/y exact), and z comes out ~1 mm low. Keep the tool vertical (it prints the tilt). Writes `board_placement.yaml` and prints the reach range. Measure `flange_to_tip_m` first. |
+| `ros2 run cc_registration board_registration` | no | Publishes TF `base_link -> board` (10 Hz) and `/cc/registration_status`. Registers only while the arm is still. The board tilt comes from the aligned depth (the tag fit's tilt was ~2° off in Session 1), so aligned depth must be on. Lock a pose with `ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard "{num_frames: 20, lock: true}"` from `scan_full`. |
+| `ros2 run cc_registration check_registration [--holes ...]` | no (you freedrive) | After locking: touch holes with the closed fingertips; prints the horizontal error vs the capture radius and the height error. Writes `check_registration_<t>.yaml`. |
 | `ros2 run cc_tools layouts --list` / `--show NAME [--ids]` / `--moves NAME` | no | Ball layouts for labelled recordings, and the moves to get from one layout to the next. Pictures: [layouts/](layouts/) |
 | `ros2 run cc_tools record_bag --layout NAME --pose POSE [--duration 3] [--notes "..."]` | no | Short bag (colour, aligned depth, camera_info, TF, joint_states) plus `<name>.meta.yaml` with per-hole ground-truth labels. Hold the arm still. The labels come from the layout **name**, so the board must match it exactly; `--notes` does not change the labels. Restart T2 after a new hand-eye calibration **before** recording, because the camera mount in the bag comes from T2. |
 

@@ -1,0 +1,49 @@
+# Board registration (cc_registration). Tag ids, corners, dictionary and size come from
+# board_geometry.yaml; the camera mount from camera_extrinsics.yaml.
+
+base_frame: base_link
+board_frame: board
+camera:
+  image_topic: /camera/camera/color/image_raw
+  info_topic: /camera/camera/color/camera_info
+  depth_topic: /camera/camera/aligned_depth_to_color/image_raw   # for the level prior
+  max_depth_age_s: 0.5            # depth further than this from the colour stamp is not used
+  optical_frame: camera_color_optical_frame
+
+fit:
+  min_tags: 2                     # a pose from fewer tags is never published as valid
+  allow_single_tag: false         # 1 tag = a 60 mm square: ~10 mm far-hole error (synthetic test)
+  good_reprojection_rms_px: 1.0   # full confidence at or below this
+  max_reprojection_rms_px: 3.0    # frame rejected above this
+  confidence_by_tags: {3: 1.0, 2: 0.7, 1: 0.3}
+  # The tag fit's tilt is unreliable at 0.8 m (Session 1: ~2 deg off with all 3 tags, while
+  # depth and the touch-off agreed within 0.1 deg), so the tilt is taken from a measured normal.
+  level_prior_below_tags: 4       # level fits with fewer tags than this (4 = always)
+  level_reference: depth          # depth = aligned-depth plane normal per frame; table = table_normal
+  table_normal: [0.0, 0.0, 1.0]   # base_link; fallback when depth is missing or rejected
+                                  # (Session 1 touch-off measured ~0.5 deg off this; fine as fallback)
+  depth_normal_max_dev_deg: 3.0   # depth normal further than this from table_normal is rejected
+  depth_stride_px: 8              # depth subsampling for the plane fit (node)
+
+filter:
+  window: 15                      # frames in the sliding window (node)
+  default_num_frames: 10          # frames fused per RegisterBoard call when num_frames = 0
+  outlier_mm: 5.0                 # frame rejected if this far from the window median
+  outlier_deg: 1.0
+  jump_reset_mm: 20.0             # bigger jump = board moved: clear the window
+  jump_reset_deg: 3.0
+
+node:
+  rate_hz: 10.0                   # TF publish rate
+  max_joint_speed_rad_s: 0.01     # only register while the arm is still
+  image_timeout_s: 2.0
+  register_timeout_s: 5.0
+
+prior:                            # sanity check against board_placement.yaml (touch_board)
+  file: board_placement.yaml
+  enforce: true                   # failing the check marks the pose invalid (re-run touch_board
+                                  # or set false if the board was moved on purpose)
+  max_xy_mm: 30.0
+  max_z_mm: 20.0
+  max_yaw_deg: 10.0
+  max_tilt_deg: 3.0

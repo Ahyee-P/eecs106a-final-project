@@ -12,7 +12,7 @@ is deliberately absent; it will only call `ScanBoard`, `RegisterBoard` and `Move
 | `cc_bringup` | ament_python | **config + bringup launch** | All YAML config (physical constants); `bringup.launch.py` |
 | `cc_tools` | ament_python | **Phase 2** | `camera_tf`, check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose, touch_board, record_bag, layouts |
 | `cc_interfaces` | ament_cmake | **defined, not yet built** | msgs / srvs / actions below |
-| `cc_registration` | ament_python | Phase 3 | `board_registration` node |
+| `cc_registration` | ament_python | **Phase 3: written, tested offline; node not yet run** | `board_registration` node (joint PnP on all tags, tilt from the aligned-depth plane), `evaluate_registration` (offline, on `extract_frames` output), `check_registration` (touch-off check) |
 | `cc_perception` | ament_python | Phase 6 | `board_scan` node |
 | `cc_motion` | ament_python | Phase 4 | `move_ball` action server, `gripper` wrapper, named poses, planning scene |
 | `cc_mpc` | ament_python | Phase 5 | `mpc_controller` node + offline closed-loop simulator |
