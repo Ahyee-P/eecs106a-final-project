@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>cc_perception</name>
+  <version>0.1.0</version>
+  <description>Board-state perception (Phase 6): projects every hole into the wrist camera image and classifies it as empty or one of six colours from RGB + aligned depth; ScanBoard service; offline calibration and evaluation on recorded frames.</description>
+  <maintainer email="todo@todo.todo">ME206A team</maintainer>
+  <license>TODO</license>
+
+  <exec_depend>cc_board</exec_depend>
+  <exec_depend>cc_tools</exec_depend>
+  <exec_depend>cc_registration</exec_depend>
+  <exec_depend>cc_interfaces</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

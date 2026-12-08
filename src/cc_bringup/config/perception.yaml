@@ -1,0 +1,23 @@
+# Board-state perception (cc_perception). The fitted classifier is in perception_model.yaml,
+# WRITTEN by `ros2 run cc_perception perception_offline calibrate <frames dir>`.
+features:
+  colour_roi_frac: 0.55       # colour: median L*a*b* in a disc of this x ball radius (px)
+  highlight_roi_frac: 0.8     # glass highlight / spread measured in a disc of this x ball radius
+  depth_roi_frac: 0.45        # depth on the ball's top cap (this x ball radius)
+  depth_ring_frac: [1.3, 1.7] # ...minus the depth in this ring around it (local, bias-free height)
+  specular_v: 235             # HSV V >= this and S <= specular_s = highlight, ignored for colour
+  specular_s: 60
+calibration:
+  min_confidence: 0.5         # below this a hole is reported UNKNOWN by the scan service
+  cov_reg: 4.0                # added to each colour covariance (L*a*b* units^2)
+scan:
+  num_frames: 3               # frames fused per ScanBoard call (majority vote)
+  frame_timeout_s: 3.0
+  max_joint_speed_rad_s: 0.01 # only scan while the arm is still
+  debug_image: true           # publish /cc/scan_debug (overlay) after each scan
+  save_dir: scans             # bags/<save_dir>/: colour + depth + labels of every scan (data!)
+fit: {}                       # registration fit overrides for offline frame poses (registration.yaml fit)
+# Ground-truth fixes for recorded layouts whose balls were physically placed differently from
+# the layout file (checked by eye on the images). layout name -> {hole: true label}.
+label_corrections:
+  mixed_1: {69: green, 70: blue, 80: yellow, 79: empty, 91: empty}   # Session 1: 3 balls one row off
