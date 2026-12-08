@@ -9,7 +9,7 @@ uint8 RETREAT=3              # release height -> handoff height, gripper open
 
 uint8 segment
 uint8 hole_id
-float32 jaw_yaw_deg          # board-frame jaw axis (from board_geometry.yaml)
+float32 jaw_yaw_deg          # board-frame TOOL yaw (tool0 x axis) as planned by move_ball; held fixed
 float32 max_duration_s       # 0 = config default
 ---
 int32 OK=0

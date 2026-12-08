@@ -5,7 +5,7 @@ string controller               # "mpc" or "baseline"
 uint8 hole_id
 float32 duration_s
 float32 max_lateral_deviation_m # max TCP xy distance from the hole axis
-uint32 corridor_violations      # control steps with lateral deviation > r_corridor
+uint32 corridor_violations      # samples outside the corridor (r_corridor; funnel-shaped above the balls)
 float32 min_tip_height_m        # lowest fingertip z in the board frame
 float32 final_position_error_m
 float32 peak_tcp_accel_mps2

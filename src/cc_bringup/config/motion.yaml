@@ -16,7 +16,7 @@ margins:
   transit_clearance_above_balls_m: 0.050
 
 heights:
-  mpc_handoff_tip_height_m: 0.060       # MoveIt transit ends / MPC takes over above the hole here
+  mpc_handoff_tip_height_m: 0.060       # transit ends / precision segment (MPC or baseline) starts here
   safe_transit_tip_height_m: 0.120      # gross transit height between holes
 
 # `ros2 run cc_tools go_to_pose`: joint-space moves to board-relative named poses / hole hovers.
