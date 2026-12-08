@@ -28,6 +28,7 @@ setup(
             'go_to_pose = cc_tools.poses:go_main',
             'touch_board = cc_tools.touch_board:main',
             'record_bag = cc_tools.record_bag:main',
+            'extract_frames = cc_tools.extract_frames:main',
             'layouts = cc_tools.layouts:main',
         ],
     },
