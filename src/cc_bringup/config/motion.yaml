@@ -38,4 +38,32 @@ go_to_pose:
     endpoint_slack_m: 0.01              # ...or this far below the lower end of the move, if lower
     arm_floor_m: 0.08                   # elbow, wrists and flange stay this far above it
 
+# `ros2 run cc_motion move_ball`: the MoveBall action (cc_motion/plan.py documents the sequence).
+move_ball:
+  gripper: auto                         # auto = URCap socket if reachable, else /toggle_gripper;
+                                        #   socket | toggle | none (none = arm motion only, dry runs)
+  toggle_initial_state: open            # toggle back-end only: the jaw state at start-up (look!)
+  toggle_wait_s: 1.0                    # toggle back-end: time for the jaws to move (no feedback)
+  controller:                           # per precision segment: baseline | mpc
+    DESCEND_TO_GRASP: baseline          #   (switch to mpc once cc_mpc has run on the robot;
+    LIFT_OUT: baseline                  #    a MoveBall goal can also force one or the other)
+    DESCEND_TO_RELEASE: baseline
+    RETREAT: baseline
+  mpc_fallback_before_motion: true      # MPC could not start (not at start, switch failed, no
+                                        #   server): run that segment with the baseline instead
+  transit_speed_rad_s: 0.6              # joint moves between holes (peak joint speed)
+  transit_accel_rad_s2: 1.2
+  transit_min_duration_s: 1.0
+  vertical_speed_m_s: 0.05              # handoff <-> transit height, above the balls
+  descend_speed_m_s: 0.025              # precision segments (baseline)
+  cartesian_accel_m_s2: 0.10
+  cartesian_step_m: 0.0025              # IK waypoint spacing on vertical lines
+  max_joint_delta_deg: 200              # refuse plans that swing a joint further than this
+  max_final_joint_error_deg: 1.0        # after each trajectory
+  grasp_retry_z_offsets_m: [-0.001]     # extra grasp attempts (socket gripper only: needs feedback)
+  check_held_after_lift: true           # socket gripper: OBJ must still say "held" after lifting
+  settle_s: 0.3                         # pause after releasing, before retreating
+  return_pose: scan_full                # named pose at the end of every move (also the scan pose)
+  pre_check_with_scan: false            # scan before moving: source occupied, target empty
+
 unverified: []

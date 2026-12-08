@@ -13,8 +13,9 @@ class Game:
         self.players = load_players(cfg, board)
         self.max_turns = int(rules_cfg.get('max_turns', 600))
         self.seed = int(cfg.get('seed', 0))
-        self.state = dict(position) if position is not None else start_position(self.players,
-                                                                              board)
+        if position is None:
+            position = start_position(self.players, board)
+        self.state = dict(position)
         self.turn = 0                  # number of moves made
         self.history = []              # (player name, path)
         self.last_move = {p.name: None for p in self.players}

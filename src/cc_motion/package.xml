@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>cc_motion</name>
+  <version>0.1.0</version>
+  <description>MoveBall action server: board-relative pick-and-place on the joint trajectory controller (baseline) with hand-off to the MPC for the precision segments; manual test CLI (Phases 4 and 7).</description>
+  <maintainer email="todo@todo.todo">ME206A team</maintainer>
+  <license>TODO</license>
+
+  <exec_depend>cc_board</exec_depend>
+  <exec_depend>cc_tools</exec_depend>
+  <exec_depend>cc_interfaces</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -1,0 +1,13 @@
+# Phase 4 / 5 repeated trials: `ros2 run cc_motion cc sequence src/cc_bringup/config/trials.yaml`
+# out_and_back: a -> b then b -> a, so the board ends as it started (put ONE ball in each `a`).
+# Covers the centre, edges, the far star tips (longest reach) and the near tips (closest to the
+# base). Run it once with every neighbour of the hard-case holes occupied (layout hard_cases).
+out_and_back:
+  - [60, 61]      # centre, one step
+  - [64, 56]      # far / near along the board's y axis (crosses the centre)
+  - [0, 4]        # +y star tip
+  - [120, 116]    # -y star tip
+  - [10, 24]      # tri_150 tip (near the robot)
+  - [98, 87]      # tri_210 tip (near the robot)
+  - [22, 33]      # tri_030 tip (far side)
+  - [110, 96]     # tri_330 tip (far side)

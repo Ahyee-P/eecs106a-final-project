@@ -199,8 +199,8 @@ class Orchestrator:
             self.b.say(f'{p.name} has no legal move: pass')
             return {'kind': 'robot', 'move': None}
         a, b = path[0], path[-1]
-        self.b.say(f'{p.name} ({p.colour}) moves {a} -> {b}' + (f' via {path}'
-                                                                 if len(path) > 2 else ''))
+        via = f' via {path}' if len(path) > 2 else ''
+        self.b.say(f'{p.name} ({p.colour}) moves {a} -> {b}{via}')
         attempts, res = 0, None
         while True:
             attempts += 1
