@@ -38,11 +38,22 @@ def _derivative(t, x, n):
     return x
 
 
+def corridor_radius(z, r_corridor, z_engage=None, slope=0.0):
+    """Allowed lateral deviation at fingertip height z: r_corridor below z_engage (fingers
+    around the ball), widening by `slope` per metre above it (nothing to hit up there)."""
+    z = np.asarray(z, float)
+    if z_engage is None:
+        return np.full_like(z, r_corridor)
+    return r_corridor + slope * np.maximum(z - z_engage, 0.0)
+
+
 def segment_metrics(ts, qs, T_base_board, hole_xy, tip, r_corridor, goal_tip_z, C=None,
-                    segment='', controller='', hole_id=0, solver=None):
+                    segment='', controller='', hole_id=0, solver=None, z_engage=None,
+                    funnel_slope=0.0):
     """Dict with the SegmentMetrics fields.
 
     hole_xy: hole axis (board frame); goal_tip_z: the segment's target fingertip height.
+    corridor_violations counts samples outside corridor_radius(z) (z_engage None = cylinder).
     solver: optional dict with solve_times_ms (list), deadline_misses, slack_active_steps.
     """
     ts = np.asarray(ts, float)
@@ -59,7 +70,10 @@ def segment_metrics(ts, qs, T_base_board, hole_xy, tip, r_corridor, goal_tip_z, 
     lat = np.hypot(P[:, 0] - hole_xy[0], P[:, 1] - hole_xy[1])
     m['duration_s'] = float(ts[-1] - ts[0])
     m['max_lateral_deviation_m'] = float(lat.max())
-    m['corridor_violations'] = int(np.sum(lat > r_corridor))
+    r_allowed = corridor_radius(P[:, 2], r_corridor, z_engage, funnel_slope)
+    m['corridor_violations'] = int(np.sum(lat > r_allowed))
+    m['max_lateral_below_engage_m'] = float(lat[P[:, 2] <= z_engage].max()) if (
+        z_engage is not None and np.any(P[:, 2] <= z_engage)) else float(lat.max())
     m['min_tip_height_m'] = float(P[:, 2].min())
     goal = np.array([hole_xy[0], hole_xy[1], goal_tip_z])
     m['final_position_error_m'] = float(np.linalg.norm(P[-1] - goal))

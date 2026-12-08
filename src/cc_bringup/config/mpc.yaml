@@ -1,0 +1,55 @@
+# Constrained MPC for the precision segments (cc_mpc). Design: docs/mpc_design.md.
+# Units: m, rad, s. Heights are fingertip z in the board frame.
+mpc:
+  dt: 0.02                      # control period (50 Hz); the velocity stream is interpolated at 250 Hz
+  horizon: 20                   # steps (0.4 s)
+  weights:
+    pos_xy: 4.0e+5              # lateral tracking of the hole axis (per m^2, per step)
+    pos_z: 1.0e+5               # vertical tracking of the reference profile
+    orient: 2.0e+2              # tool orientation (rad^2): straight down, jaw yaw held
+    qd: 0.05                    # joint velocity
+    u: 2.0e-3                   # joint acceleration (the input)
+    du: 2.0e-2                  # input rate (smoothness / jerk)
+    terminal_pos: 2.0e+6        # terminal position at the end of the horizon
+    terminal_qd: 20.0           # terminal joint velocity: come to rest at the goal
+  limits:
+    qd_max: 0.5                 # rad/s, every joint (the UR limit is ~3)
+    qdd_max: 2.0                # rad/s^2
+  slack:                        # soft corridor / floor; slacks are in mm inside the QP
+    linear_per_mm: 1.0
+    quadratic_per_mm2: 10.0
+  funnel:
+    slope: 0.3                  # corridor radius grows 0.3 mm per mm of height above z_engage
+    engage_above_ball_top_m: 0.010  # z_engage = ball top + this (fingertips near the ball tops)
+  reference:
+    speed_m_s: 0.025            # same descent speed as the baseline (motion.yaml descend_speed_m_s)
+    accel_m_s2: 0.10
+  solver:
+    max_iter: 150
+    eps_abs: 1.0e-4
+    eps_rel: 1.0e-4
+    rho: 0.1
+
+safety:                         # independent of the optimiser (cc_mpc/safety.py)
+  qd_max: 0.6                   # clamp on every streamed command, rad/s
+  qdd_max: 2.5                  # rad/s^2
+  deadline_factor: 1.5          # no new solution within 1.5 dt -> ramp to zero
+  stale_joint_s: 0.04           # joint states older than this -> stop
+  corridor_tol_m: 0.0015        # abort if the measured TCP is this far outside the corridor
+  floor_tol_m: 0.001
+  max_tilt_deg: 3.0
+  max_tracking_m: 0.010
+  max_solver_failures: 3        # non-converged solves (residual > max_residual) in a row
+  max_deadline_misses: 3
+  max_residual: 1.0e-3
+  max_duration_s: 8.0
+
+node:
+  stream_rate_hz: 250           # velocity command publishing rate (ramp between MPC updates)
+  start_tolerance_m: 0.003      # TCP must be within this of the segment start to begin
+  require_speed_scaling: 100.0  # velocity commands are scaled by the pendant slider: require 100 %
+  switch_timeout_s: 2.0
+  settle_s: 0.1
+  done_pos_tol_m: 0.0008
+  done_vel_tol_rad_s: 0.01
+  log_dir: mpc                  # bags/mpc/: per-segment CSV logs for the evaluation plots

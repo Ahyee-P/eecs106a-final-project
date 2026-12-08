@@ -110,6 +110,7 @@ def node(board, planner, T_board, scan_pose):
     n.lock = __import__('threading').Lock()
     n.active_traj = n.active_mpc = None
     n.speed_scaling = 100.0
+    n.funnel = (0.032, 0.3)
     n.ran = []
     n.MoveBall = types.SimpleNamespace(
         Feedback=lambda: types.SimpleNamespace(stage=0, stage_name='', attempt=1),

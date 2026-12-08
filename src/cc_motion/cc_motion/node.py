@@ -85,6 +85,11 @@ class MoveBallNode(Node):
         self.planner = Planner(self.board, self.motion_cfg, self.gripper_cfg)
         self.js = JointStateCache(self)
         self.rec = Recorder(self.js)
+        fun = dict((paths.load_yaml('mpc.yaml', default={}).get('mpc') or {}).get('funnel') or {})
+        # same funnel-shaped corridor as the MPC, so both controllers are scored alike
+        self.funnel = (float(self.board.heights['ball_top'])
+                       + float(fun.get('engage_above_ball_top_m', 0.010)),
+                       float(fun.get('slope', 0.3)))
         self.tfr = TfReader(self)
         self.traj_client = ActionClient(self, FollowJointTrajectory(), TRAJ_ACTION,
                                         callback_group=self.cb)
@@ -258,7 +263,7 @@ class MoveBallNode(Node):
         t, qs = self.run_traj(traj, gh, record=True)
         m = metrics.segment_metrics(t, qs, T_board, self.board.hole_xy(hole), self.planner.tip,
                                     self.planner.r_corridor, goal_z, plan.C, name, 'baseline',
-                                    hole)
+                                    hole, None, *self.funnel)
         results.append(m)
 
     def run_mpc(self, name, plan, hole, gh):
