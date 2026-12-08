@@ -1,0 +1,23 @@
+# Game setup for `ros2 run cc_game play` (cc_game/players.py documents the format).
+# Turn order = the order of `players`. With no `triangle` per player, the standard seating is
+# used counter-clockwise from first_triangle (2 players: opposite triangles).
+#
+# Board frame: tri_150 and tri_210 are the two star points nearest the robot (a star valley faces
+# the robot), tri_330 / tri_030 are on the far side where the human stands.
+
+first_triangle: tri_150
+players:
+  - {name: robot, colour: blue, controller: robot}    # starts in tri_150 (near the robot)
+  - {name: human, colour: red, controller: human}     # starts in tri_330 (far side)
+
+rules:
+  pieces_stay_in_goal: true     # a piece in its goal triangle may not leave it (endgame stability)
+  max_turns: 600                # safety stop for the headless simulator
+
+seed: 0                         # greedy tie-break seed
+
+orchestrator:
+  scan_retries: 2               # rescans while holes are unreadable, before using the last scan
+  verify_robot_moves: true      # scan after every robot move and compare with the expected board
+  scan_frames: 0                # frames fused per scan (0 = perception.yaml default)
+  home_pose: scan_full          # named pose the arm waits in (also the scan pose)
