@@ -1,6 +1,11 @@
-"""Session bring-up: RealSense (aligned depth) + camera mount TF + MoveIt/RViz.
+"""Session bring-up: RealSense (aligned depth) + camera mount TF + board registration +
+MoveIt/RViz.
 
     ros2 launch cc_bringup bringup.launch.py [launch_moveit:=true] [launch_rviz:=true]
+                                             [launch_registration:=true]
+
+The robot nodes (move_ball, board_scan, mpc_controller) are in game.launch.py, which
+includes this file.
 
 Run `ros2 run ur7e_utils enable_comms` in its own terminal FIRST (robot driver connection);
 it is not included here, matching the lab convention.
@@ -38,6 +43,10 @@ def generate_launch_description():
     camera_tf = Node(package='cc_tools', executable='camera_tf', name='camera_tf',
                      output='screen')
 
+    registration = Node(package='cc_registration', executable='board_registration',
+                        name='board_registration', output='screen',
+                        condition=IfCondition(LaunchConfiguration('launch_registration')))
+
     moveit = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(
             get_package_share_directory('ur_moveit_config'), 'launch', 'ur_moveit.launch.py')),
@@ -49,7 +58,9 @@ def generate_launch_description():
         DeclareLaunchArgument('ur_type', default_value='ur7e'),
         DeclareLaunchArgument('launch_moveit', default_value='true'),
         DeclareLaunchArgument('launch_rviz', default_value='true'),
+        DeclareLaunchArgument('launch_registration', default_value='true'),
         realsense,
         camera_tf,
+        registration,
         moveit,
     ])

@@ -9,7 +9,7 @@
 Input: `cc_tools extract_frames` output (one folder per bag: color_<i>.png, depth_<i>.png,
 frames.yaml whose `meta.labels` is the ground-truth layout recorded with `record_bag`).
 calibrate: fits the colour model + occupancy threshold on the labelled frames and writes
-  perception.yaml `model` (by default leave-one-bag-out results are printed too).
+  perception_model.yaml (by default leave-one-bag-out results are printed too).
 evaluate: per-colour confusion matrix and accuracy, per bag; overlays with --overlays.
 """
 

@@ -5,11 +5,19 @@
     ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard "{num_frames: 20, lock: true}"
     ros2 run cc_registration check_registration                  # holes 60 64 56 0 120 10 110
     ros2 run cc_registration check_registration --holes 0 10 110 120 22 98
+    ros2 run cc_registration check_registration --save           # also store the correction
 
 For each hole: close the gripper, freedrive the closed fingertips into the divot of that
 (empty) hole, tool pointing straight down, let go, Enter. No commanded motion.
 Prints the horizontal error between the touched fingertip and the registered hole axis and
 compares it with the divot capture radius; writes bags/<session>/check_registration_<time>.yaml.
+
+With >= 3 holes it also fits the systematic error as a board-frame correction (dx, dy, dyaw,
+dz: a 2-D rigid fit of the touched tips to the hole centres, z from the touched surface) and
+prints the error left after it. --save writes it to config/registration_correction.yaml;
+every board-relative motion tool (move_ball, mpc_controller, go_to_pose, cc) then applies it
+on top of the live registration (cc_tools.board_pose). The holes measured here are always
+compared with the RAW registration, so rerunning never compounds the correction.
 
 The registration MUST be locked first: otherwise the node keeps registering from the low,
 close-up views while you touch holes.
@@ -34,6 +42,10 @@ def main(argv=None):
     ap.add_argument('--holes', type=int, nargs='+', default=DEFAULT_HOLES)
     ap.add_argument('--session', default='session2')
     ap.add_argument('--allow-unlocked', action='store_true')
+    ap.add_argument('--surface', choices=['lip', 'wood'], default='lip',
+                    help='what the fingertips touch (board-frame z of the contact; as touch_board)')
+    ap.add_argument('--save', action='store_true',
+                    help='write the fitted correction to registration_correction.yaml')
     args = ap.parse_args(argv)
 
     board = paths.load_board()
@@ -89,7 +101,8 @@ def main(argv=None):
             rows.append({'hole': h, 'horiz_error_mm': round(err, 2),
                          'd_board_mm': [round(float(v) * 1e3, 2) for v in d],
                          'tip_z_board_mm': round(float(p[2]) * 1e3, 2), 'tool_tilt_deg': round(tilt, 2),
-                         'tip_xyz_base_m': [round(float(v), 5) for v in tip]})
+                         'tip_xyz_base_m': [round(float(v), 5) for v in tip],
+                         'tip_board_m': [round(float(v), 5) for v in p]})
     except (KeyboardInterrupt, EOFError):
         pass
     spin.shutdown()
@@ -104,6 +117,23 @@ def main(argv=None):
                             'T_base_board': T_bb.round(6).tolist()},
            'holes': rows, 'horiz_error_mm': {'mean': round(float(e.mean()), 2),
                                              'max': round(float(e.max()), 2)}}
+    corr = placement.fit_correction(board, rows, args.surface)
+    if corr is not None:
+        out['correction'] = corr
+        print(f"correction (board frame): dx {corr['dx_mm']:+.1f} dy {corr['dy_mm']:+.1f} "
+              f"dz {corr['dz_mm']:+.1f} mm, dyaw {corr['dyaw_deg']:+.2f} deg; horizontal error "
+              f"after it: rms {corr['rms_after_mm']:.1f}, max {corr['max_after_mm']:.1f} mm")
+        if args.save:
+            hdr = ('Touch-measured correction of the camera registration (written by\n'
+                   '`ros2 run cc_registration check_registration --save`). cc_tools.board_pose\n'
+                   'applies T_base_board = T_registration * T_correction to the live TF.\n'
+                   'Set enabled: false (or delete the file) to use the raw registration.\n'
+                   'Re-measure after a new hand-eye calibration or a new scan pose.')
+            cp = paths.save_yaml('registration_correction.yaml',
+                                 dict(corr, captured=paths.timestamp(), enabled=True), hdr)
+            print(f'wrote {cp} (applies from the next motion command)')
+    elif args.save:
+        print('not saved: need >= 3 touched holes for a correction')
     path = f'{paths.data_dir(args.session)}/check_registration_{out["captured"]}.yaml'
     with open(path, 'w', encoding='utf-8') as f:
         yaml.safe_dump(out, f, sort_keys=False, default_flow_style=None, width=110)

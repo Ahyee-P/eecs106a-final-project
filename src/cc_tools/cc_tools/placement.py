@@ -53,3 +53,27 @@ def hole_radius_from_base(T_base_board, board_xy):
     P = np.asarray(board_xy, dtype=float).reshape(-1, 2)
     pts = (T_base_board[:2, :2] @ P.T).T + T_base_board[:2, 3]
     return np.hypot(pts[:, 0], pts[:, 1])
+
+
+def fit_correction(board, rows, surface='lip'):
+    """Board-frame correction from touched holes (>= 3), or None.
+
+    Each row has tip_board_m: the fingertip in the REGISTERED board frame. The true hole i is
+    at T_corr * hole_i in that frame, so fitting hole centres -> touched tips gives T_corr.
+    """
+    if len(rows) < 3:
+        return None
+    hx = np.array([board.hole_xy(r['hole']) for r in rows])
+    tips = np.array([r['tip_board_m'] for r in rows])
+    z_touch = board.heights['lip_top'] if surface == 'lip' else 0.0
+    fit = fit_planar_rigid(hx, tips, z_touch)
+    T = fit['T_base_board']
+    before = np.hypot(*(tips[:, :2] - hx).T) * 1e3
+    return {'surface': surface,
+            'holes': [int(r['hole']) for r in rows],
+            'dx_mm': round(float(T[0, 3]) * 1e3, 2), 'dy_mm': round(float(T[1, 3]) * 1e3, 2),
+            'dz_mm': round(float(T[2, 3]) * 1e3, 2), 'dyaw_deg': round(fit['yaw_deg'], 3),
+            'rms_before_mm': round(float(np.sqrt(np.mean(before ** 2))), 2),
+            'rms_after_mm': round(fit['rms_mm'], 2),
+            'max_after_mm': round(float(fit['residuals_mm'].max()), 2),
+            'T_correction': np.asarray(tf.make_T(T[:3, :3], T[:3, 3])).round(6).tolist()}
