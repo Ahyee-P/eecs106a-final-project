@@ -32,6 +32,7 @@ setup(
             'layouts = cc_tools.layouts:main',
             'gripper = cc_tools.gripper:main',
             'check_placement = cc_tools.check_placement:main',
+            'placement_view = cc_tools.placement_view:main',
         ],
     },
 )

@@ -45,6 +45,7 @@ placement_check:
 - Two flat rings at wood height, r = 0.25 m and r = 0.87 m. The allowed annulus is shaded green.
 - Hole markers are green when inside the annulus and red when outside, so a bad placement shows which holes fail.
 - A text marker over the board shows PASS, or the instruction message.
+- Implemented in `ros2 run cc_tools placement_view` (`src/cc_tools/cc_tools/placement_view.py`): topic `/cc/placement_view`, live at 2 Hz from the board TF, using `reach.check` so the message is the same as `check_placement`'s. Holes with no IK solution (inside the band) are orange. The IK re-runs only when the board moved more than 2 mm / 0.5°. Tests: `src/cc_tools/test/test_placement_view.py`.
 
 ## Caveats to state in the talk
 - 35 % of peak σ_min is a design choice. Tightening it narrows the band.
