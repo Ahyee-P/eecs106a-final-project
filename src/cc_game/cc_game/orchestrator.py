@@ -90,20 +90,47 @@ class Orchestrator:
         single unreadable hole does not stop the game; it is logged.
         """
         ref = self.game.state if expected is None else expected
+        prev_unknown = None
         for attempt in range(self.scan_retries + 1):
             res = self.b.scan()
             if res is None:
                 return None, None
             state, unknown = res
-            if not unknown or attempt == self.scan_retries:
+            unknown = set(unknown)
+            # the same holes unreadable again (e.g. outside the camera view): rescanning
+            # cannot help, use this scan
+            if not unknown or attempt == self.scan_retries or unknown == prev_unknown:
                 filled = {h: c for h, c in state.items() if h not in unknown}
                 for h in unknown:
                     if h in ref:
                         filled[h] = ref[h]
-                return filled, set(unknown)
+                return self._fixed_balls(filled, ref), unknown
+            prev_unknown = unknown
             self.b.say(f'scan: {len(unknown)} unreadable hole(s) {sorted(unknown)[:10]}, '
                        'rescanning')
         return None, None
+
+    def _fixed_balls(self, scanned, ref):
+        """Balls of colours no player plays never move, so a scan that moves, removes or adds
+        one is a perception error (Session 2: black balls flickered empty <-> black and kept
+        the game rescanning). Keep the reference for those holes."""
+        playing = {p.colour for p in self.game.players}
+        out = dict(scanned)
+        fixed = []
+        for h in set(ref) | set(scanned):
+            r, s = ref.get(h), scanned.get(h)
+            if r == s:
+                continue
+            if (r is not None and r not in playing) or (r is None and s not in playing):
+                fixed.append(h)
+                if r is None:
+                    out.pop(h, None)
+                else:
+                    out[h] = r
+        if fixed:
+            self.b.say(f'scan: ignored {len(fixed)} change(s) on non-player balls '
+                       f'{sorted(fixed)[:10]} (they never move)')
+        return out
 
     def _log(self, rec):
         rec['t'] = time.time()

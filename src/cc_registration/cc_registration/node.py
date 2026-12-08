@@ -29,6 +29,7 @@ from geometry_msgs.msg import TransformStamped
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image, JointState
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
@@ -37,7 +38,7 @@ from cc_interfaces.srv import RegisterBoard
 from cc_tools import paths, reach
 from cc_tools import transforms as tf
 from cc_tools.aruco_compat import detect, image_to_gray
-from cc_tools.ros_util import TfReader, fill_transform_msg, stamp_to_sec
+from cc_tools.ros_util import TfReader, fill_transform_msg, stamp_to_sec, transform_msg_to_T
 from cc_registration import core
 
 
@@ -68,6 +69,7 @@ class BoardRegistration(Node):
         self.lock = threading.Lock()
         self.K = self.dist = None
         self.joint_speed, self.joint_stamp, self.last_pos = None, 0.0, None
+        self.last_moving_s = float('inf')  # joint_states stamp (s) when the arm last moved
         self.depth = None                # (stamp s, depth in m) of the latest aligned depth image
         self.locked_T = None
         self.status = {'valid': False, 'tags': [], 'rms': float('nan'), 'conf': 0.0}
@@ -131,6 +133,24 @@ class BoardRegistration(Node):
         else:
             return
         self.joint_stamp = now
+        if self.joint_speed > float(self.cfg['node']['max_joint_speed_rad_s']):
+            self.last_moving_s = stamp_to_sec(m.header.stamp)
+        elif self.last_moving_s == float('inf'):
+            self.last_moving_s = stamp_to_sec(m.header.stamp)   # first message: still from now on
+
+    def camera_pose(self, stamp):
+        """T_base_cam at the image stamp. This Python node can fall ~1 s behind on /tf (~430 Hz
+        plus two image streams), so a stamped lookup may hit 'extrapolation into the future'.
+        Frames are only used while the arm is still, so then the newest transform in the buffer
+        is exact if the arm has not moved since that transform's stamp; use it in that case."""
+        try:
+            return self.tfr.get(self.base, self.optical, stamp, timeout=0.05)
+        except Exception:  # noqa: BLE001 - fall back to the latest transform below
+            pass
+        msg = self.tfr.buffer.lookup_transform(self.base, self.optical, Time())
+        if min(stamp_to_sec(msg.header.stamp), stamp_to_sec(stamp)) <= self.last_moving_s:
+            raise RuntimeError('newest TF or image is from before the arm stopped; waiting')
+        return transform_msg_to_T(msg.transform)
 
     def arm_still(self):
         n = self.cfg['node']
@@ -143,7 +163,7 @@ class BoardRegistration(Node):
         if not self.arm_still():
             return
         try:
-            T_base_cam = self.tfr.get(self.base, self.optical, m.header.stamp, timeout=0.2)
+            T_base_cam = self.camera_pose(m.header.stamp)
         except Exception as e:  # noqa: BLE001 - TF not ready yet
             self.get_logger().warn(f'TF {self.base}->{self.optical}: {e}', throttle_duration_sec=5)
             return
@@ -227,8 +247,10 @@ class BoardRegistration(Node):
                 return res
         res = reach.check(self.board, T, self.placement_cfg, self.tip, run_ik=False)
         if self.placement is None or res['ok'] != self.placement[1]['ok']:
-            log = self.get_logger().info if res['ok'] else self.get_logger().warn
-            log('placement: ' + res['message'])
+            if res['ok']:   # separate calls: rclpy fixes the severity of each call site
+                self.get_logger().info('placement: ' + res['message'])
+            else:
+                self.get_logger().warn('placement: ' + res['message'])
         self.placement = (T.copy(), res)
         return res
 

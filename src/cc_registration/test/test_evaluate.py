@@ -59,8 +59,15 @@ def test_evaluate_matches_placement(board, tmp_path):
         assert t['dxy_mm'] < src['residual_mm'] + 1.0
     fr = rep['frames'][0]
     assert abs(fr['depth_plane']['offset_mm']) < 1.0
-    assert fr['level_source'] == 'depth' and fr['raw_fit_tilt_error_deg'] < 0.3
-    assert fr['depth_plane']['tilt_deg'] < 0.1
+    # level source follows registration.yaml (Session 2 switched depth -> table)
+    fit = _cfg('registration.yaml')['fit']
+    assert fr['level_source'] == fit['level_reference']
+    # table levelling is off the synthetic board by the configured normal's angle to it
+    n = np.asarray(fit.get('table_normal', [0, 0, 1]), float)
+    off = 0.0 if fit['level_reference'] == 'depth' else float(
+        np.degrees(np.arccos(np.clip(n @ T_true[:3, 2] / np.linalg.norm(n), -1, 1))))
+    assert fr['raw_fit_tilt_error_deg'] < 0.3 + off
+    assert fr['depth_plane']['tilt_deg'] < 0.1 + off
     assert set(fr['drop_one_tag']) == {1, 2, 3}
     assert max(v['level_z_mm'] for v in fr['drop_one_tag'].values()) < 2.0
     assert os.path.exists(tmp_path / 'out' / 'bag_a_f0.jpg')

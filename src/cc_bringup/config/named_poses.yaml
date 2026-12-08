@@ -15,6 +15,7 @@ poses:
     captured: '20261203_131723'
     note: high position so it can see all 3 tags and whole board
   scan_full:
+    adaptive: true            # position re-solved so all tags + holes are in view (motion.yaml scan_pose)
     frame: board
     joints_rad: [4.847424, -1.43241, -1.378698, -1.95601, 1.534708, -2.973441]
     tool0_xyz_m: [0.08063, 0.42148, 0.60671]

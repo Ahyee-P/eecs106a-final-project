@@ -31,7 +31,7 @@ def from_board(T_base_board, T_board_x):
     return T_base_board @ T_board_x
 
 
-def solve_named(entry, T_base_board, q_now):
+def solve_named(entry, T_base_board, q_now, adaptive=None):
     """Joint target for a named pose entry (from named_poses.yaml).
 
     Returns (q_target, info). info['ok'] is False with a reason when there is no solution.
@@ -42,6 +42,9 @@ def solve_named(entry, T_base_board, q_now):
     rel = entry['board_rel']
     T_board_tool0 = tf.T_from_xyz_quat(rel['xyz_m'], rel['quat_xyzw'])
     T_target = from_board(T_base_board, T_board_tool0)
+    view = None
+    if entry.get('adaptive', False) if adaptive is None else adaptive:
+        T_target, view = adaptive_scan_target(T_base_board, T_board_tool0)
     T_ref = tf.T_from_xyz_quat(entry['tool0_xyz_m'], entry['tool0_quat_xyzw'])
     shift = float(np.linalg.norm(T_target[:3, 3] - T_ref[:3, 3]))
     best = None
@@ -58,11 +61,33 @@ def solve_named(entry, T_base_board, q_now):
             best = q
     info = {'ok': best is not None, 'frame': 'board', 'board_shift_m': shift,
             'T_base_tool0': T_target}
+    if view is not None:
+        info['view'] = view
     if best is None:
         info['reason'] = ('no IK solution for this pose with the board where it is now '
                           f'(target moved {shift * 100:.1f} cm from where it was captured)')
         return q_ref, info
     return best, info
+
+
+def adaptive_scan_target(T_base_board, T_board_tool0_ref):
+    """tool0 target (base frame) for an adaptive scan pose: the camera keeps the captured
+    orientation and is placed so all three tags and every hole are in the image (scan_pose.py).
+
+    The view is solved against the RAW camera registration (the touch correction removed):
+    that pose was measured through the same camera-mount calibration that is used to place the
+    camera, so a mount error cancels instead of shifting the view by it.
+    """
+    from cc_tools import board_pose, paths, scan_pose
+    board = paths.load_board()
+    ce = paths.load_yaml('camera_extrinsics.yaml')
+    T_tool0_cam = tf.T_from_xyz_quat(ce['translation_m'], ce['quaternion_xyzw'])
+    cfg = (paths.load_yaml('motion.yaml').get('scan_pose') or {})
+    Tc, _ = board_pose.correction()
+    T_view = T_base_board @ tf.inv(Tc) if Tc is not None else T_base_board
+    T_board_tool0, view = scan_pose.tool0_in_board(board, T_board_tool0_ref, T_tool0_cam, cfg)
+    view = {k: v for k, v in view.items() if k != 'T_board_cam'}
+    return from_board(T_view, T_board_tool0), view
 
 
 def hole_target(board, T_base_board, hole, height, tip, q_now, T_now_measured,

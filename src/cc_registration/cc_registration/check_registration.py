@@ -47,6 +47,8 @@ def main(argv=None):
                     help='what the fingertips touch (board-frame z of the contact; as touch_board)')
     ap.add_argument('--save', action='store_true',
                     help='write the fitted correction to registration_correction.yaml')
+    ap.add_argument('--max-rms-mm', type=float, default=3.0,
+                    help='do not save a correction whose residual rms is above this (bad touch)')
     args = ap.parse_args(argv)
 
     board = paths.load_board()
@@ -93,6 +95,12 @@ def main(argv=None):
             T = tfr.get('base_link', 'tool0', timeout=1.0)
             tilt = float(np.degrees(np.arccos(np.clip(-T[2, 2], -1, 1))))
             tip = placement.tip_position(T, L)
+            dup = [r['hole'] for r in rows
+                   if np.linalg.norm(np.array(r['tip_xyz_base_m']) - tip) < 0.01]
+            if dup:   # Enter pressed twice / arm not moved: would poison the fit
+                print(f'  SKIPPED: the tip is where hole {dup[0]} was touched (arm not moved?). '
+                      f'Touch hole {h} again with --holes {h} ... later.')
+                continue
             # tip in the board frame: horizontal offset from the hole axis, height above wood
             p = np.linalg.solve(T_bb, np.append(tip, 1.0))[:3]
             d = p[:2] - board.hole_xy(h)
@@ -128,7 +136,11 @@ def main(argv=None):
         print(f"correction (board frame): dx {corr['dx_mm']:+.1f} dy {corr['dy_mm']:+.1f} "
               f"dz {corr['dz_mm']:+.1f} mm, dyaw {corr['dyaw_deg']:+.2f} deg; horizontal error "
               f"after it: rms {corr['rms_after_mm']:.1f}, max {corr['max_after_mm']:.1f} mm")
-        if args.save:
+        if args.save and corr['rms_after_mm'] > args.max_rms_mm:
+            print(f"NOT SAVED: residual rms {corr['rms_after_mm']:.1f} mm > {args.max_rms_mm} mm: "
+                  'a touch is on the wrong hole. Check the per-hole errors above and redo it '
+                  '(or pass --max-rms-mm).')
+        elif args.save:
             hdr = ('Touch-measured correction of the camera registration (written by\n'
                    '`ros2 run cc_registration check_registration --save`). cc_tools.board_pose\n'
                    'applies T_base_board = T_registration * T_correction to the live TF.\n'

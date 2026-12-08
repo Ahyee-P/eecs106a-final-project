@@ -65,7 +65,7 @@ def main(argv=None):
             res = reach.check(board, T, pc, tip)
             print(f'board pose from {src}')
             print(f"  holes {res['r_min_hole_m']:.3f}-{res['r_max_hole_m']:.3f} m from the base "
-                  f"(allowed {pc.get('r_min_m', 0.25)}-{pc.get('r_max_m', 0.87)}), centre "
+                  f"(allowed {pc.get('r_min_m', 0.25)}-{pc.get('r_max_m', 0.89)}), centre "
                   f"{res['centre_r_m']:.3f} m, yaw {res['yaw_err_deg']:+.1f} deg from "
                   f"valley-facing, IK failures {len(res['ik_failures'])}")
             print(('PASS: ' if res['ok'] else 'MOVE THE BOARD: ') + res['message'])

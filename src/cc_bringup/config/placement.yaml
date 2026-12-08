@@ -3,7 +3,8 @@
 # pointing down, sigma_min of the fingertip Jacobian vs distance from the base axis.
 placement_check:
   r_min_m: 0.25           # every hole at least this far from the base axis
-  r_max_m: 0.87           # ...and no farther than this
+  r_max_m: 0.89           # ...and no farther than this (sigma_min >= 35 % of peak at grasp height;
+                          # was 0.87, which was conservative: 45 %. Reach ends at ~0.92 m)
   yaw_tol_deg: 7.0        # 'rotate the board' message trigger (yaw error from valley-facing-robot)
   scan_tool0_z_m: 0.606   # camera height for the over-centre scan pose (scan_full height)
   sigma_frac: 0.35        # how r_min/r_max were derived (documentation only)

@@ -165,11 +165,15 @@ def _go(args, cfg, entry, tip, vmax, needs_board, node, js, tfr):
             print(f'FAIL: {e}')
             return 1
         h = float(args.height if args.height is not None else cfg.get('hover_height_m', 0.06))
-        floor = float(board.heights['ball_top']) + 0.01
+        floor = float(cfg.get('min_hole_height_m', board.heights['ball_top'] + 0.01))
         if h < floor:
-            print(f'refusing: --height {h} is below ball tops + 1 cm ({floor:.3f} m). Lower '
-                  'approaches belong to the grasp controller.')
+            print(f'refusing: --height {h} is below min_hole_height_m ({floor:.3f} m, '
+                  'motion.yaml). Lower approaches belong to the grasp controller.')
             return 1
+        if h < float(board.heights['ball_top']) + 0.01:
+            print(f'WARNING: tips {h * 100:.1f} cm above the wood is below ball tops + 1 cm '
+                  f"({(board.heights['ball_top'] + 0.01) * 100:.1f} cm). Open the gripper and "
+                  'make sure the jaws line up with a row of holes (A4b).')
         grip = paths.load_yaml('gripper.yaml')
         q_t, info = board_motion.hole_target(board, T_board, args.hole, h, tip, q_now, T_now,
                                              float(grip.get('jaw_axis_in_tool0_deg', 0.0)))
@@ -180,6 +184,10 @@ def _go(args, cfg, entry, tip, vmax, needs_board, node, js, tfr):
         what = f'"{args.name}" ({info["frame"]} frame'
         if info['frame'] == 'board':
             what += f", moved {info['board_shift_m'] * 100:.1f} cm with the board since capture"
+        if info.get('view'):
+            v = info['view']
+            what += (f"; adaptive view: camera {v['distance_m']:.2f} m from the board, all tags "
+                     f"and holes in the image with {v['margin_px']:.0f} px to spare")
         what += ')'
     if not info['ok']:
         print(f"FAIL: {info['reason']}")

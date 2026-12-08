@@ -155,3 +155,32 @@ def test_no_perception_mode(board):
 def test_diff():
     assert diff({1: 'a'}, {1: 'a'}) == {}
     assert diff({1: 'a'}, {2: 'a'}) == {1: ('a', None), 2: (None, 'a')}
+
+
+def test_non_player_balls_never_move(board):
+    """Session 2: black (not a player colour) flickered empty <-> black in the scans."""
+    orch, be = make(board, [])
+    black = [h for h in range(board.num_holes) if h not in be.truth][:3]
+    for h in black:
+        be.truth[h] = 'black'
+    orch.game.state = dict(be.truth)
+    flicker = dict(be.truth)
+    flicker.pop(black[0])                    # a black ball read as empty
+    empty = next(h for h in range(board.num_holes) if h not in be.truth)
+    flicker[empty] = 'black'                 # an empty hole read as black
+    be.scan = lambda: (dict(flicker), set())
+    state, unknown = orch._scan()
+    assert state == be.truth and not unknown
+
+
+def test_same_unknown_holes_stop_rescanning(board):
+    orch, be = make(board, [])
+    orch.scan_retries = 5
+    calls = []
+
+    def scan():
+        calls.append(1)
+        return {h: c for h, c in be.truth.items() if h != 10}, {10}
+    be.scan = scan
+    state, unknown = orch._scan()
+    assert len(calls) == 2 and unknown == {10} and state == be.truth

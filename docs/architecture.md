@@ -178,7 +178,7 @@ Wrist mount (decided; same lab mount). Recommended use:
 
 Design and numbers: [placement_check.md](placement_check.md). The pan joint turns all the way
 round, so reach depends only on a hole's distance r from the base axis. With the tool pointing
-down, the singularity sweep gives **0.25 m <= r <= 0.87 m** for every hole (`placement.yaml`).
+down, the singularity sweep gives **0.25 m <= r <= 0.89 m** for every hole (`placement.yaml`).
 Put a **star valley toward the robot**, board centre 0.48–0.57 m from the base axis; the yaw
 tolerance is about ±7°.
 

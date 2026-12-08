@@ -185,8 +185,10 @@ class MpcNode(Node):
             gh.canceled()
         else:
             gh.abort()
-        lvl = self.get_logger().info if code == 0 else self.get_logger().error
-        lvl(f'mpc_segment -> {code}: {msg}')
+        if code == 0:   # separate calls: rclpy fixes the severity of each call site
+            self.get_logger().info(f'mpc_segment -> {code}: {msg}')
+        else:
+            self.get_logger().error(f'mpc_segment -> {code}: {msg}')
         return res
 
     # ------------------------------------------------------------------------------------

@@ -188,15 +188,27 @@ def find_robot_ip(cfg, cli_ip=None, node=None, timeout=3.0):
             return str(ip)
     if node is None:
         return None
+    # Read /robot_description with a private probe node spun right here: the caller's node may
+    # not be spinning yet (move_ball calls this from its constructor), and then a subscription
+    # on it never fires and the socket silently fell back to the toggle gripper.
+    import rclpy
+    from rclpy.executors import SingleThreadedExecutor
     from rclpy.qos import DurabilityPolicy, QoSProfile
     from std_msgs.msg import String
     got = {}
     qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-    node.create_subscription(String, '/robot_description', lambda m: got.setdefault('u', m.data),
-                             qos)
-    t0 = time.monotonic()
-    while 'u' not in got and time.monotonic() - t0 < timeout:
-        time.sleep(0.05)
+    probe = rclpy.create_node('cc_robot_ip_probe')
+    ex = SingleThreadedExecutor()
+    try:
+        probe.create_subscription(String, '/robot_description',
+                                  lambda m: got.setdefault('u', m.data), qos)
+        ex.add_node(probe)
+        t0 = time.monotonic()
+        while 'u' not in got and time.monotonic() - t0 < timeout:
+            ex.spin_once(timeout_sec=0.05)
+    finally:
+        ex.shutdown()
+        probe.destroy_node()
     m = re.search(r'name="robot_ip"\s*>\s*([0-9.]+)\s*<', got.get('u', ''))
     return m.group(1) if m else None
 

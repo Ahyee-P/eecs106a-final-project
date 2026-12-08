@@ -12,12 +12,12 @@ After board registration (from `home_position`), check that the robot can safely
 - The pan joint turns all the way around, so reachability only depends on a hole's **distance r from the base axis**.
 - Swept r from 0.05 to 0.95 m. At each r, solved IK with the tool pointing down at grasp height (tip 7 mm above the wood), transit height (120 mm) and scan height (tool0 z = 0.606 m). Then took σ_min of the fingertip Jacobian.
 - σ_min peaks at about r = 0.55 m. It falls to zero near the base (shoulder singularity) and near full extension (elbow singularity).
-- **Threshold: σ_min ≥ 35 % of peak → every hole must have 0.25 m ≤ r ≤ 0.87 m.** The scan pose works for centres 0.18–0.69 m out, so it never limits.
+- **Threshold: σ_min ≥ 35 % of peak → every hole must have 0.25 m ≤ r ≤ 0.89 m.** (Session 2: was 0.87 m, which is σ_min ≈ 45 %; 0.89 m is where the sweep crosses 35 %.) The scan pose works for centres 0.18–0.69 m out, so it never limits.
 
 ## Resulting rule of thumb
 - A star valley must face the robot. With the valley facing it, the centre must be **0.476–0.574 m** from the base axis.
 - Yaw tolerance is tight: about **±7°** at the Session 1 distance, and **±15°** at best (see the figure).
-- Session 1 placement passes. Holes run 0.283–0.809 m, the centre is at 0.513 m, and the yaw error is −0.1°. Margins are 3.3 cm on the near side and 6.1 cm on the far side.
+- Session 1 placement passes. Holes run 0.283–0.809 m, the centre is at 0.513 m, and the yaw error is −0.1°. Margins are 3.3 cm on the near side and 6.1 cm on the far side (8.1 cm with r_max 0.89 m).
 
 ## Algorithm
 1. `T = base_link → board` from registration.
@@ -35,14 +35,14 @@ After board registration (from `home_position`), check that the robot can safely
 ```yaml
 placement_check:
   r_min_m: 0.25           # every hole at least this far from the base axis
-  r_max_m: 0.87           # ...and no farther than this
+  r_max_m: 0.89           # ...and no farther than this
   yaw_tol_deg: 7.0        # rotate-message trigger
   scan_tool0_z_m: 0.606   # camera height for the over-centre scan pose
   sigma_frac: 0.35        # how r_min/r_max were derived (documentation only)
 ```
 
 ## RViz (media #16, #17)
-- Two flat rings at wood height, r = 0.25 m and r = 0.87 m. The allowed annulus is shaded green.
+- Two flat rings at wood height, r = 0.25 m and r = 0.89 m. The allowed annulus is shaded green.
 - Hole markers are green when inside the annulus and red when outside, so a bad placement shows which holes fail.
 - A text marker over the board shows PASS, or the instruction message.
 - Implemented in `ros2 run cc_tools placement_view` (`src/cc_tools/cc_tools/placement_view.py`): topic `/cc/placement_view`, live at 2 Hz from the board TF, using `reach.check` so the message is the same as `check_placement`'s. Holes with no IK solution (inside the band) are orange. The IK re-runs only when the board moved more than 2 mm / 0.5°. Tests: `src/cc_tools/test/test_placement_view.py`.

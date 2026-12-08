@@ -23,7 +23,7 @@ from cc_tools import ur_kin
 # taken from the Session 1 scan_full pose. Used to seed the per-hole IK.
 SEED_Q = np.array([4.847424, -1.43241, -1.378698, -1.95601, 1.534708, -2.973441])
 
-DEFAULTS = {'r_min_m': 0.25, 'r_max_m': 0.87, 'yaw_tol_deg': 7.0, 'slide_margin_m': 0.01,
+DEFAULTS = {'r_min_m': 0.25, 'r_max_m': 0.89, 'yaw_tol_deg': 7.0, 'slide_margin_m': 0.01,
             'ik_heights': ['grasp_tip', 'safe_transit_tip']}
 
 
@@ -127,15 +127,25 @@ def advice(near, far, yaw_err, c, res):
         if near > 0 and far > 0:
             msg += ' The board spans more than the reachable band, so sliding alone cannot fix it.'
         return msg + tail
+    # Slide by the amount that CENTRES the holes in the reach band (equal near and far margins),
+    # not just past the violated limit: that would leave the other side at its limit too
+    # (e.g. hole 10 close to the base after a 'too far' fix), where manipulability is poor.
+    centre = (float(c['r_min_m']) + float(c['r_max_m'])
+              - res['r_min_hole_m'] - res['r_max_hole_m']) / 2.0   # > 0: away from the base
+    margin = (float(c['r_max_m']) - float(c['r_min_m'])
+              - (res['r_max_hole_m'] - res['r_min_hole_m'])) / 2.0
     if near > 0:
+        cm = max(math.ceil((near + min(m, margin)) * 100), round(centre * 100))
         return (f'Board is too close to the robot (hole {res["closest_hole"]} is '
                 f'{res["r_min_hole_m"]:.2f} m from the base, minimum {c["r_min_m"]:.2f} m). '
-                f'Slide it {math.ceil((near + m) * 100):.0f} cm straight away from the base.'
-                + tail)
+                f'Slide it {cm:.0f} cm straight away from the base (centres it in the reach '
+                f'band: about {margin * 100:.0f} cm margin each side).' + tail)
     if far > 0:
+        cm = max(math.ceil((far + min(m, margin)) * 100), round(-centre * 100))
         return (f'Board is too far from the robot (hole {res["farthest_hole"]} is '
                 f'{res["r_max_hole_m"]:.2f} m from the base, maximum {c["r_max_m"]:.2f} m). '
-                f'Slide it {math.ceil((far + m) * 100):.0f} cm straight toward the base.' + tail)
+                f'Slide it {cm:.0f} cm straight toward the base (centres it in the reach '
+                f'band: about {margin * 100:.0f} cm margin each side).' + tail)
     f = res['ik_failures']
     holes = sorted({x['hole'] for x in f})
     return (f'No arm solution for {len(holes)} hole(s) {holes[:8]} although they are inside the '

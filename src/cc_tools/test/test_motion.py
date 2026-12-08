@@ -96,7 +96,7 @@ def test_make_entry_round_trip(T_board, poses):
 def test_named_pose_unmoved_board_gives_captured_joints(T_board, poses):
     e = poses['scan_full']
     assert e['frame'] == 'board'
-    q, info = board_motion.solve_named(e, T_board, np.array(e['joints_rad']))
+    q, info = board_motion.solve_named(e, T_board, np.array(e['joints_rad']), adaptive=False)
     assert info['ok'] and info['board_shift_m'] < 1e-3
     np.testing.assert_allclose(q, e['joints_rad'], atol=2e-3)
 
@@ -105,7 +105,7 @@ def test_named_pose_unmoved_board_gives_captured_joints(T_board, poses):
 def test_named_pose_follows_the_board(T_board, poses, shift):
     e = poses['scan_full']
     T_new = moved(T_board, *shift)
-    q, info = board_motion.solve_named(e, T_new, np.array(e['joints_rad']))
+    q, info = board_motion.solve_named(e, T_new, np.array(e['joints_rad']), adaptive=False)
     assert info['ok']
     # the measured pose at capture is the reference: predicted real tool0 = target
     T_ref = tf.T_from_xyz_quat(e['tool0_xyz_m'], e['tool0_quat_xyzw'])
@@ -114,6 +114,30 @@ def test_named_pose_follows_the_board(T_board, poses, shift):
     rel_after = tf.inv(T_new) @ T_pred
     pe, re = ur_kin.pose_error(rel_before, rel_after)
     assert pe < 0.001 and math.degrees(re) < 0.1
+
+
+@pytest.mark.parametrize('shift', [(0.0, 0.0, 0.0), (0.05, 0.0, 0.0), (0.0, 0.04, 8.0),
+                                   (-0.03, 0.03, -12.0), (0.0, 0.08, 30.0)])
+def test_adaptive_scan_pose_sees_all_tags_and_holes(board, T_board, poses, shift):
+    from cc_tools import board_pose, scan_pose
+    e = poses['scan_full']
+    assert e.get('adaptive') is True
+    T_new = moved(T_board, *shift)                       # raw registration
+    Tc, _ = board_pose.correction()                      # callers pass the corrected pose
+    T_corr = T_new @ Tc if Tc is not None else T_new
+    q, info = board_motion.solve_named(e, T_corr, np.array(e['joints_rad']))
+    assert info['ok'] and info['view']['ok']
+    ce = _yaml('camera_extrinsics.yaml')
+    T_tc = tf.T_from_xyz_quat(ce['translation_m'], ce['quaternion_xyzw'])
+    cfg = _yaml('motion.yaml')['scan_pose']
+    # camera pose the robot would reach, relative to the board the view was solved for (the
+    # raw registration: no touch correction applied to T_new here, so it is that board)
+    T_ref = tf.T_from_xyz_quat(e['tool0_xyz_m'], e['tool0_quat_xyzw'])
+    T_tool0 = T_ref @ tf.inv(ur_kin.fk(e['joints_rad'])) @ ur_kin.fk(q)
+    T_board_cam = tf.inv(T_new) @ T_tool0 @ T_tc
+    uv, z = scan_pose.project(scan_pose.required_points(board), T_board_cam,
+                              np.asarray(cfg['K'], float))
+    assert scan_pose.margin(uv, z, cfg['image_size']) > cfg['margin_px'] - 3.0
 
 
 def test_base_frame_pose_ignores_board(T_board, poses):
@@ -143,7 +167,7 @@ def test_session1_placement_passes(board, T_board):
     r = reach.check(board, T_board, _yaml('placement.yaml')['placement_check'], TIP)
     assert r['ok'], r['message']
     assert r['near_margin_m'] == pytest.approx(0.033, abs=0.002)
-    assert r['far_margin_m'] == pytest.approx(0.061, abs=0.002)
+    assert r['far_margin_m'] == pytest.approx(0.081, abs=0.002)   # r_max 0.89
     assert abs(r['yaw_err_deg']) < 0.5
 
 
@@ -156,7 +180,7 @@ def follow_slide_advice(T, msg):
 
 
 @pytest.mark.parametrize('dy,word', [(-0.06, 'away from the base'), (-0.12, 'away from the base'),
-                                     (0.08, 'toward the base'), (0.15, 'toward the base')])
+                                     (0.10, 'toward the base'), (0.15, 'toward the base')])
 def test_slide_advice_fixes_the_placement(board, T_board, dy, word):
     T = moved(T_board, dy=dy)  # base +y points at the board here
     r = reach.check(board, T, run_ik=False)

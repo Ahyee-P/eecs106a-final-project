@@ -99,6 +99,11 @@ class MoveBallNode(Node):
         self.MoveBall, self.MpcSegment, self.ScanBoard = MoveBall, MpcSegment, ScanBoard
         self.mpc_client = ActionClient(self, MpcSegment, '/cc/mpc_segment', callback_group=self.cb)
         self.scan_client = self.create_client(ScanBoard, '/cc/scan_board', callback_group=self.cb)
+        from cc_interfaces.srv import RegisterBoard
+        self.RegisterBoard = RegisterBoard
+        self.reg_client = self.create_client(RegisterBoard, '/cc/register_board',
+                                             callback_group=self.cb)
+        self._last_board = None
         self.lock = threading.Lock()
         self.busy = False
         self.stop_flag = False
@@ -165,6 +170,27 @@ class MoveBallNode(Node):
         if q is None or time.monotonic() - recv > 0.5:
             raise MoveError(7, 'no fresh /joint_states')
         return q
+
+    def _reregister(self, gh):
+        """Fresh camera registration (locked) at the start of a move, so a board that was moved
+        between moves is followed. The arm is at the return pose (scan_full) and still."""
+        client = getattr(self, 'reg_client', None)   # unit tests build the node without it
+        if client is None or not self.mcfg.get('reregister_each_move', True):
+            return
+        self.get_logger().info('re-registering the board (stage CHECKS)')
+        req = self.RegisterBoard.Request()
+        req.num_frames = int(self.mcfg.get('reregister_frames', 10))
+        req.lock = True
+        try:
+            from cc_tools.ros_util import call_service
+            r = call_service(self, client, req,
+                             timeout=float(self.mcfg.get('reregister_timeout_s', 15.0)))
+            ok, msg = bool(r.success), r.message
+        except RuntimeError as e:
+            ok, msg = False, str(e)
+        if not ok:
+            raise MoveError(4, f'could not re-register the board ({msg}). Go to scan_full with '
+                               'all three tags in view and the arm still, then retry.')
 
     def _board(self):
         try:
@@ -364,7 +390,18 @@ class MoveBallNode(Node):
         if self.holding:
             raise MoveError(8, 'the gripper may still hold a ball from a failed move: take it '
                                'out and call /cc/safety_stop to clear', True)
+        self._reregister(gh)
         T_board = self._board()
+        if getattr(self, '_last_board', None) is not None:
+            dmm = float(np.linalg.norm(T_board[:3, 3] - self._last_board[:3, 3]) * 1e3)
+            ddeg = float(np.degrees(abs(math.atan2(T_board[1, 0], T_board[0, 0])
+                                        - math.atan2(self._last_board[1, 0],
+                                                     self._last_board[0, 0]))))
+            if dmm > 2.0 or ddeg > 0.3:
+                self.get_logger().warn(f'board moved {dmm:.1f} mm / {ddeg:.1f} deg since the '
+                                       'last move: following it')
+            log['board_moved_mm'] = round(dmm, 1)
+        self._last_board = T_board.copy()
         pres = self._placement_ok(T_board)
         if not pres['ok']:
             raise MoveError(4, 'board placement check failed: ' + pres['message'])

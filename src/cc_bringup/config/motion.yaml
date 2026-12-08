@@ -30,6 +30,9 @@ go_to_pose:
   confirm: enter                        # enter = press Enter to go; none = no prompt (same as --yes)
   board_tf_max_age_s: 2.0               # board TF older than this counts as missing
   hover_height_m: 0.06                  # default fingertip height for --hole (= mpc_handoff_tip)
+  min_hole_height_m: 0.020              # lowest --height for --hole (was ball tops + 1 cm = 0.032).
+                                        #   Open jaws along a hole line keep ~9 mm from neighbour
+                                        #   balls; below ball tops + 1 cm a warning is printed.
   via_tip_height_m: 0.12                # when the direct path dips too low: up / across / down at
                                         #   this fingertip height (= safe_transit_tip)
   path_check:                           # straight joint path vs the board/table plane
@@ -37,6 +40,17 @@ go_to_pose:
     tip_floor_m: 0.04                   # fingertips stay this far above the board plane...
     endpoint_slack_m: 0.01              # ...or this far below the lower end of the move, if lower
     arm_floor_m: 0.08                   # elbow, wrists and flange stay this far above it
+
+# Adaptive scan pose (cc_tools/scan_pose.py) for named poses with `adaptive: true` (scan_full):
+# the camera keeps the captured orientation and is placed so all 3 tags and every hole (ball caps)
+# project inside the image with margin_px to spare. Follows the board wherever it is.
+scan_pose:
+  image_size: [1280, 720]
+  K: [[916.31, 0.0, 632.66], [0.0, 916.63, 372.04], [0.0, 0.0, 1.0]]   # colour camera_info (2026-12-08)
+  margin_px: 30.0                       # 30 px ~ 27 mm at 0.84 m: registration noise + small drift
+  extra_distance_m: 0.0
+  min_distance_m: 0.70                  # camera to the board centre along the optical axis
+  max_distance_m: 1.05                  #   (captured scan_full: 0.78 m, with ~1 px margin only)
 
 # `ros2 run cc_motion move_ball`: the MoveBall action (cc_motion/plan.py documents the sequence).
 move_ball:
@@ -51,10 +65,10 @@ move_ball:
     RETREAT: baseline
   mpc_fallback_before_motion: true      # MPC could not start (not at start, switch failed, no
                                         #   server): run that segment with the baseline instead
-  transit_speed_rad_s: 0.6              # joint moves between holes (peak joint speed)
+  transit_speed_rad_s: 1.0              # joint moves between holes (peak joint speed)
   transit_accel_rad_s2: 1.2
   transit_min_duration_s: 1.0
-  vertical_speed_m_s: 0.05              # handoff <-> transit height, above the balls
+  vertical_speed_m_s: 0.08              # handoff <-> transit height, above the balls
   descend_speed_m_s: 0.025              # precision segments (baseline)
   cartesian_accel_m_s2: 0.10
   cartesian_step_m: 0.0025              # IK waypoint spacing on vertical lines
@@ -64,6 +78,11 @@ move_ball:
   check_held_after_lift: true           # socket gripper: OBJ must still say "held" after lifting
   settle_s: 0.3                         # pause after releasing, before retreating
   return_pose: scan_full                # named pose at the end of every move (also the scan pose)
+  reregister_each_move: true            # fresh locked registration at the start of every move, so
+                                        #   a board moved between moves is followed (arm must be
+                                        #   at scan_full, all tags in view)
+  reregister_frames: 10
+  reregister_timeout_s: 15.0
   pre_check_with_scan: false            # scan before moving: source occupied, target empty
 
 unverified: []
