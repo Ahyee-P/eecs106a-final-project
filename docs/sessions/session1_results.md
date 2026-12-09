@@ -35,7 +35,8 @@ from the shared drive. The calibrated values are in `src/cc_bringup/config/`.
 > **Update 2026-12-07:** the lab services are still toggle-only, but `cc_tools gripper` now
 > commands widths, force and speed through the Robotiq URCap server (TCP 63352) and reads the
 > jaw position and object detection back, so the points below apply only to the toggle fallback.
-> Not yet verified on the robot.
+> Verified on the robot in Session 2 (every grasp of the played game was confirmed by the
+> gripper's object detection).
 
 * We have to track the jaw state ourselves. Since `/reset_gripper` also toggles, no command
   puts the gripper in a known state. The gripper wrapper must start from a state the

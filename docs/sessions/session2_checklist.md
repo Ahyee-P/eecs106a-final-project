@@ -15,7 +15,7 @@ is optional.
 4. **M:** MPC versus baseline trials on the robot, for the report.
 5. **D:** data is copied off and config is committed.
 
-Commands, terminals and directories: see [user_guide.md](user_guide.md). Every new terminal
+Commands, terminals and directories: see [user_guide.md](../user_guide.md). Every new terminal
 needs the two-line prefix (distrobox, `cd` to WS, `source install/setup.bash`).
 
 **Safety:**
@@ -26,7 +26,7 @@ needs the two-line prefix (distrobox, `cd` to WS, `source install/setup.bash`).
 * `ros2 run cc_motion cc stop` cancels everything in software. It does not replace the e-stop.
 
 **Bring:** the board with inserts, about 25 balls (10 per colour plus spares), calipers, the
-printed hole map ([board_hole_map.svg](board_hole_map.svg)), tape or clamps for the board, and
+printed hole map ([board_hole_map.svg](../board_hole_map.svg)), tape or clamps for the board, and
 a phone for video. No USB drive needed: `tools/export_session_data.py` makes a zip for email or
 Google Drive (step D).
 
@@ -55,7 +55,7 @@ Put **one** ball in hole 60. Hole 64 must be empty. Set the slider to 30 %.
 | B2 | **First move** | `ros2 run cc_motion cc move 60 64 --controller baseline`. Watch the descent, ready to stop. | The ball ends in 64 and the arm returns to `scan_full`. Record whether the grasp needed a retry, whether a finger touched a neighbour, and the result segments (max lateral, final error). Video it. |
 | B3 | **Hard cases** | Fill all six neighbours of 60 and of 64 (layout `hard_cases`). Run `cc move 64 60` and `cc move 60 64` again at 30 %, then at 100 %. | No neighbour disturbed. If the fingers clip a neighbour, the A4c correction is not good enough; redo it before going on. |
 | B4 | **Scan** | `ros2 run cc_motion cc scan` with a mixed layout | The printed board matches reality. Lighting differs from Session 1, so if more than one or two holes are wrong, use `play --no-perception` in C. Save the overlay from `bags/scans/`. |
-| B5 | **Trials** | Balls in the `a` holes of [trials.yaml](../src/cc_bringup/config/trials.yaml). `ros2 run cc_motion cc sequence src/cc_bringup/config/trials.yaml --controller baseline` | 16 moves. Record successes and failures. The results are in `bags/moves/`. |
+| B5 | **Trials** | Balls in the `a` holes of [trials.yaml](../../src/cc_bringup/config/trials.yaml). `ros2 run cc_motion cc sequence src/cc_bringup/config/trials.yaml --controller baseline` | 16 moves. Record successes and failures. The results are in `bags/moves/`. |
 
 ## C. Game demo (target: 45 min, can overlap with M)
 
@@ -74,7 +74,7 @@ Put **one** ball in hole 60. Hole 64 must be empty. Set the slider to 30 %.
 | # | Step | Commands | Pass / record |
 |---|---|---|---|
 | M1 | **One segment** | Ball in 60, hole 64 empty. `cc move 60 64 --controller mpc`. **E-stop in hand**: the first velocity streaming on a precision segment | The MPC segments report OK. In the T2 log: solve time mean and max (≤ 15 ms?), deadline misses (0?), slack steps. On any abort, the log has the reason. The arm always ends back on the trajectory controller (`ros2 control list_controllers`). |
-| M2 | **Comparison** | `cc sequence src/cc_bringup/config/trials.yaml --controller mpc`, then the same with `--controller baseline` (if B5 was not run) | Per-segment metrics for both controllers, from `bags/moves/moves_<date>.jsonl`. This is the report's real comparison (see [mpc_design.md](mpc_design.md)). |
+| M2 | **Comparison** | `cc sequence src/cc_bringup/config/trials.yaml --controller mpc`, then the same with `--controller baseline` (if B5 was not run) | Per-segment metrics for both controllers, from `bags/moves/moves_<date>.jsonl`. This is the report's real comparison (see [mpc_design.md](../mpc_design.md)). |
 | M3 | **Optional** | If M1 and M2 are clean, set `move_ball.controller` to `mpc` for all four segments and play part of the game on it | Video. |
 
 Session 2: the solve time did not fit the 20 ms period on the lab PC (531 ms with default
@@ -92,7 +92,7 @@ baseline is the demo controller. Record what happened: the CSVs in `bags/mpc/` a
    overlays are shrunk). It writes `bags/exports/session_data_<time>.zip` with the moves,
    games, MPC logs, scans, check reports and a config snapshot, but not the raw `*.db3` bags.
    Email it (if under 25 MB) or upload it to the shared Google Drive. See
-   [user_guide.md section 7](user_guide.md#7-sharing-the-session-data).
+   [user_guide.md section 7](../user_guide.md#7-sharing-the-session-data).
 3. Commit the config that changed: `git add src/cc_bringup/config && git commit -m "Session 2
    calibration: gripper, touch correction" && git push`. This includes
    `gripper_calibration.yaml`, `registration_correction.yaml` and `gripper.yaml`.

@@ -3,10 +3,10 @@
 This guide covers the whole stack: calibration tools, board registration, board-relative
 motion, the robot nodes (`move_ball`, `board_scan`, `mpc_controller`), the `cc` test CLI and
 the game (`play`). **The board is not in a fixed place**: it moves between sessions and may be
-bumped during one, so every session starts with section 3a. Session timelines:
-[session1_checklist.md](session1_checklist.md) (done; results in
-[session1_results.md](session1_results.md)) and **[session2_checklist.md](session2_checklist.md)**
-(the final session).
+bumped during one, so every session starts with section 3a. How the system works:
+[architecture.md](architecture.md). The two lab sessions (checklists, results, logs) are in
+[sessions/](sessions/); [session2_checklist.md](sessions/session2_checklist.md) is the most
+complete minute-by-minute run-through and a good template for a new session.
 
 ## 0. Conventions
 
@@ -123,13 +123,17 @@ If the pendant slider is locked in remote control, set it with
    `/cc/placement_view` (MarkerArray) in RViz. It re-checks twice a second, so you can see the
    holes turn green while you slide the board (registration must not be locked yet).
 6. Once per session (or after a new hand-eye calibration):
-   `ros2 run cc_registration check_registration --save`. Touch 7 empty holes with the closed
-   fingertips; it fits the camera-to-robot error (Session 1: 3–8 mm) and writes
+   `ros2 run cc_registration check_registration --save`. **Clamp or tape the board first**
+   (an unclamped board moved 5–6 mm during touching in Session 2). Touch 7 empty holes spread
+   over the board (the default set; never only holes on one line) with the closed fingertips; it fits the camera-to-robot error (Session 1: 3–8 mm) and writes
    `registration_correction.yaml`, which every motion tool applies on top of the live
    registration. Check it with `go_to_pose --hole 60 --height 0.035`: the hole should sit
    centred between the open fingertips.
 7. Now `go_to_pose <name>` / `--hole N`, `cc move` and the game work relative to the board.
-   **If the board is bumped, repeat step 5** (the correction moves with the board).
+   `move_ball` (so `cc move` and the game) re-registers at the start of **every move**, so a
+   board bumped between moves is followed; it must not move *during* a move. Before
+   `go_to_pose` after a bump, repeat step 5. The touch correction is in the board frame, so it
+   moves with the board.
 
 ## 4. Tools (`cc_tools`; run in T3 from WS)
 
@@ -146,7 +150,7 @@ If the pendant slider is locked in remote control, set it with
 | `ros2 run cc_tools go_to_pose <name>` / `--hole N [--height 0.06]` / `--list` | **yes**, joint move | Moves to a saved pose **wherever the board is now**, or hovers the fingertips over hole N (tool down, jaws on a lattice direction). Defaults: 0.8 rad/s peak, 1.5 rad/s², about 1–2 s per move (`motion.yaml` `go_to_pose`; `--speed` up to 1.5). Before moving it checks the placement (refuses `--hole` if that fails), that the straight joint path keeps the fingertips ≥ 4 cm and the wrist ≥ 8 cm above the board plane, and that no joint turns more than 150°. Press Enter to go (`--yes` skips the prompt, `--dry-run` only plans). Uses the board TF from `board_registration`; `--board-source placement` uses `board_placement.yaml` instead (only valid if the board has not moved). **Nothing else is collision-checked.** |
 | `ros2 run cc_tools gripper open` / `close` / `width 30` / `status` / `calibrate` | gripper only | Custom open/closed widths, speed and force (see the gripper note in section 3). `close` reports whether a ball is held. |
 | `ros2 run cc_tools touch_board [--holes 60 64 56 0 120]` | no (you freedrive) | Touch the closed fingertips onto each (empty) hole to measure the board placement; where the holes are: [board_hole_map.svg](board_hole_map.svg). Letting the tips settle into the divot is fine: the cone centres them (x/y exact), and z comes out ~1 mm low. Keep the tool vertical (it prints the tilt). Writes `board_placement.yaml` and prints the reach range. Measure `flange_to_tip_m` first. |
-| `ros2 run cc_registration board_registration` | no | Publishes TF `base_link -> board` (10 Hz) and `/cc/registration_status`. Registers only while the arm is still. The board tilt comes from the aligned depth (the tag fit's tilt was ~2° off in Session 1), so aligned depth must be on. Lock a pose with `ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard "{num_frames: 20, lock: true}"` from `scan_full`. |
+| `ros2 run cc_registration board_registration` | no | Publishes TF `base_link -> board` (10 Hz) and `/cc/registration_status`. Registers only while the arm is still. The board tilt is not taken from the tags (~2° off at 0.8 m) but from a measured normal: `registration.yaml` → `level_reference: table` (the touched board plane, Session 2) or `depth` (the aligned-depth plane, needs aligned depth on). Lock a pose with `ros2 service call /cc/register_board cc_interfaces/srv/RegisterBoard "{num_frames: 20, lock: true}"` from `scan_full`. |
 | `ros2 run cc_registration check_registration [--holes ...] [--save]` | no (you freedrive) | After locking: touch holes with the closed fingertips; prints the horizontal error vs the capture radius and the height error, and (≥ 3 holes) the board-frame correction and the error left after it. `--save` writes `registration_correction.yaml` (applied by all motion tools; `enabled: false` turns it off). Writes `check_registration_<t>.yaml`. |
 | `ros2 run cc_tools layouts --list` / `--show NAME [--ids]` / `--moves NAME` | no | Ball layouts for labelled recordings, and the moves to get from one layout to the next. Pictures: [layouts/](layouts/) |
 | `ros2 run cc_tools record_bag --layout NAME --pose POSE [--duration 3] [--notes "..."]` | no | Short bag (colour, aligned depth, camera_info, TF, joint_states) plus `<name>.meta.yaml` with per-hole ground-truth labels. Hold the arm still. The labels come from the layout **name**, so the board must match it exactly; `--notes` does not change the labels. Restart T2 after a new hand-eye calibration **before** recording, because the camera mount in the bag comes from T2. |
@@ -239,7 +243,7 @@ git add src/cc_bringup/config && git commit -m "Session calibration results" && 
   not fit in the 20 ms period. `game.launch.py` already gives `mpc_controller` one BLAS thread
   (without it: 531 ms on the lab PC). Check the budget offline with `ros2 run cc_mpc mpc_sim`
   (single-threaded it should print ~4–5 ms). With the whole stack running it still took ~16 ms
-  in Session 2 and missed deadlines; see [session2_results.md](session2_results.md).
+  in Session 2 and missed deadlines; see [session2_results.md](sessions/session2_results.md).
 * **`gripper`: `TimeoutError` in `_cmd`**: the URCap server accepted the connection but does not
   answer. Use the pendant's Robotiq toolbar (Reset, Activate), or
   `ros2 service call /reset_gripper std_srvs/srv/Trigger {}`; then retry. Never force the jaws
@@ -254,6 +258,19 @@ git add src/cc_bringup/config && git commit -m "Session calibration results" && 
   holes; never fit only holes on one line (60, 64, 56). If it still fails on a robot other than
   the usual one, compare the base-frame tip positions of holes 0 and 120 in the saved yaml: they
   should be ~645 mm apart (the board says 647). Session 2's second robot gave 625 mm.
+* **Python acts oddly in the container** (wrong packages, import errors from a venv): a
+  `lab6/.venv` may still be active; run `deactivate`. `~/.local` must keep **numpy 1.26.x**:
+  numpy 2.x breaks `cv2` / `cv_bridge`.
+* **`colcon test` fails every package with `PluginValidationError`** before running a test:
+  the pytest 9 in `~/.local` clashes with Humble's `launch_testing` plugin. Prefix the command
+  with `PYTEST_ADDOPTS="-p no:launch_testing"` (or `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`).
+* **`git push` asks for a password**: the lab checkout's `origin` is HTTPS with no
+  credentials. Push over SSH:
+  `git remote set-url origin git@github.com:Ahyee-P/eecs106a-final-project.git`.
+* **Distances look wrong on a different UR7e**: Session 2's
+  second robot measured holes 0 ↔ 120 at 625 mm (the board says 647) with its calibration
+  check passing; the cause was not found. Check that distance (see the `check_registration`
+  item above) before running moves on a robot other than the usual one, and ask the lab staff.
 * `<file>.bak` files next to the config are the tools' automatic backups of the previous
   version. They are git-ignored; delete them once the new values are committed.
 
@@ -270,6 +287,6 @@ python3 tools/export_session_data.py --images none     # text only, well under 1
 It takes every result file (`*.yaml`, `*.jsonl`, `*.csv`, ...: moves, games, MPC segment logs,
 check reports, hand-eye samples, scan results, bag labels), the scan overlays (shrunk to 960 px
 wide when OpenCV or Pillow is available: run it in the ros2 container), a snapshot of
-`src/cc_bringup/config/` and `docs/session2_*.md`, plus a `MANIFEST.txt`. Raw `*.db3` bags, zips
+`src/cc_bringup/config/` and `docs/sessions/session2_*.md`, plus a `MANIFEST.txt`. Raw `*.db3` bags, zips
 and the full colour/depth PNGs stay out (`--images all` adds the PNGs). It warns when the zip is
 over 25 MB, the usual email limit; put it on Google Drive then.

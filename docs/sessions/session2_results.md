@@ -2,7 +2,7 @@
 
 What the final robot session produced ([checklist](session2_checklist.md)), what went wrong
 and what is still open. Raw data is in `bags/` (git-ignored). Pack it with
-`python3 tools/export_session_data.py` to share it (see the [user guide](user_guide.md#7-sharing-the-session-data)).
+`python3 tools/export_session_data.py` to share it (see the [user guide](../user_guide.md#7-sharing-the-session-data)).
 T2 log excerpts: [session2_t2_log.md](session2_t2_log.md).
 
 ## Headline

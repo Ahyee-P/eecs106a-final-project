@@ -3,7 +3,8 @@
 Scope: the whole system. The hardware stack registers the board, reports which hole holds
 which colour, and moves a ball from hole A to hole B, with an MPC for the precision segments.
 The game layer on top only calls `ScanBoard`, `MoveBall` and `GoToNamedPose`. The design was
-fixed in Phase 1; this document describes what is implemented.
+fixed in Phase 1 ([project plan](project_plan.md)); this document describes what is implemented
+as of the end of Session 2 (2026-12-09).
 
 ## 1. Packages
 
@@ -12,8 +13,8 @@ fixed in Phase 1; this document describes what is implemented.
 | `cc_board` | ament_python | Pure-Python board geometry, DXF→YAML generator, runtime loader `BoardGeometry` |
 | `cc_bringup` | ament_python | All YAML config (§8); `bringup.launch.py` (camera, camera TF, registration, MoveIt/RViz) and `game.launch.py` (adds the robot nodes) |
 | `cc_interfaces` | ament_cmake | msgs / srvs / actions (§3) |
-| `cc_tools` | ament_python | Session tools (check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose, check_placement, gripper, touch_board, record_bag, extract_frames, layouts); pure-logic libraries: `ur_kin` (UR7e FK/Jacobian/IK), `reach` (placement check), `board_motion` (path check), `board_pose` (live board pose + touch correction), `metrics` (segment scoring) |
-| `cc_registration` | ament_python | `board_registration` node (joint PnP on all tags, tilt from the aligned-depth plane), `evaluate_registration` (offline), `check_registration` (touch-off check and correction) |
+| `cc_tools` | ament_python | Session tools (check_system, velocity_test, identify_tags, handeye_calibrate, capture/go_to_pose, check_placement, placement_view, gripper, touch_board, record_bag, extract_frames, layouts); pure-logic libraries: `ur_kin` (UR7e FK/Jacobian/IK), `reach` (placement check), `board_motion` (path check), `scan_pose` (adaptive scan pose), `board_pose` (live board pose + touch correction), `metrics` (segment scoring) |
+| `cc_registration` | ament_python | `board_registration` node (joint PnP on all tags, tilt from a measured board normal), `evaluate_registration` (offline), `check_registration` (touch-off check and correction) |
 | `cc_perception` | ament_python | `board_scan` node (`/cc/scan_board`): per-hole empty / colour from the scan image; `perception_offline` (calibrate / evaluate on labelled frames) |
 | `cc_motion` | ament_python | `move_ball` node (MoveBall, GoToNamedPose, safety stop), board-relative planner, gripper back-ends (URCap socket / toggle), `cc` test CLI |
 | `cc_mpc` | ament_python | `mpc_controller` node (`/cc/mpc_segment`), LTV-MPC, own ADMM QP solver, safety layer, `mpc_sim` (offline comparison with the baseline). Design: [mpc_design.md](mpc_design.md) |
@@ -27,7 +28,7 @@ side), not by depending on `prevLabs/`.
 
 ## 2. Frames and TF tree
 
-```
+```text
 world
  └─ base_link                                   (UR driver / robot_state_publisher)
      ├─ base ── tool0_controller                (UR driver, 500 Hz, controller's own FK)
@@ -87,8 +88,9 @@ Heights from `board_geometry.yaml` (fingertip z above the wood):
 `safe_transit_tip` 120 mm, `mpc_handoff_tip` 60 mm, `release_tip` 9 mm, `grasp_tip` 7 mm,
 `min_tip` (floor) 5.6 mm.
 
-```
-CHECKS             ids valid, from != to, board pose fresh, placement OK, gripper available
+```text
+CHECKS             re-register the board (locked, 10 frames, from scan_full), then: ids valid,
+                   from != to, board pose fresh, placement OK, gripper available
 OPEN_GRIPPER       to open_width (33.4 mm, gripper.yaml states; not the full 50 mm)
 TRANSIT_TO_PICK    joint move (scaled JTC) to above from_hole at safe_transit_tip, jaws on a
                    lattice direction, then straight down to mpc_handoff_tip
@@ -139,10 +141,11 @@ VERIFY             optional ScanBoard: from empty, to holds the colour
   at the acceleration limit, publish zeros, switch back (3 tries). If switching back fails,
   the result is `CONTROLLER_SWITCH_FAILED` and the node logs the exact `ros2 control` command.
 * **Rates:** UR driver runs at 500 Hz; the MPC at 50 Hz (dt = 20 ms, N = 20; about 5–7 ms per
-  step on a laptop, see [mpc_design.md](mpc_design.md)), with the velocity ramp between
+  step on a laptop, but ~16 ms on the lab PC with the whole stack running, which missed
+  deadlines; see [mpc_design.md](mpc_design.md)), with the velocity ramp between
   updates streamed at 250 Hz. A solve later than 1.5 dt counts as a deadline miss (more than
   3 abort); `/joint_states` older than 2 dt aborts.
-* **Session 1 results** ([session1_results.md](session1_results.md)): switching takes ~20 ms,
+* **Session 1 results** ([session1_results.md](sessions/session1_results.md)): switching takes ~20 ms,
   `/joint_states` runs at 500 Hz with ~1 ms age, and command → motion latency is ~10 ms (50 %
   response). **Velocity commands are scaled by the robot's speed scaling** (pendant slider ×
   safety): gain 0.20 at 20 %, 1.00 at 100 %. `mpc_controller` checks
@@ -151,8 +154,9 @@ VERIFY             optional ScanBoard: from empty, to holds the colour
 
 ## 6. Camera
 
-Wrist mount (decided; same lab mount). Recommended use:
-* **Registration and scanning from fixed scan pose(s)**, never while moving. Fitting the whole
+Wrist mount (the same mount as in the labs).
+
+* **Registration and scanning from a fixed scan pose**, never while moving. Fitting the whole
   board and all three tags in one image needs the colour camera ~0.76 m above the board
   (69°×42° FOV), which may not be reachable with the tool pointing down. Fallback: three scan
   poses ~0.45 m above the board (each covering two star points + centre), fused using FK +
@@ -161,8 +165,14 @@ Wrist mount (decided; same lab mount). Recommended use:
 * **The board moves between sessions, and may be bumped during one.** Nothing stores a
   base-frame board position: every target is built from the live `base_link -> board` TF
   (named poses are stored as tool0 in the board frame, holes come from `board_geometry.yaml`).
-  Register at the scan pose and lock for a game; re-register (`check_placement`) whenever the
-  board may have moved.
+  `move_ball` re-registers at the start of **every move** (`motion.yaml` →
+  `move_ball.reregister_each_move`), so a board moved *between* moves is followed. It must not
+  move *during* a move. The touch correction is stored in the board frame, so it moves with
+  the board.
+* **Board tilt** comes from a measured normal, not from the tag fit (the tag fit's tilt was
+  ~2° off at 0.8 m). `registration.yaml` → `level_reference: table` uses the board normal
+  fitted from 7 touched holes (Session 2); `depth` (the aligned-depth plane per frame) was
+  1.3° off the touched board in Session 2, giving ±7 mm height error at the board edges.
 * **Perception** (`cc_perception`): each hole is projected into the scan image (registration
   from the tags in that image). Black balls vs the black inserts cannot rely on colour, and
   D435i depth on glass is weak, so occupancy uses the **specular highlight** of the glass ball
@@ -170,9 +180,14 @@ Wrist mount (decided; same lab mount). Recommended use:
   depth step (ball cap vs ring), combined by a linear discriminant; the colour of an occupied
   hole is the nearest class (Mahalanobis distance in Lab). Several frames are fused per scan.
   On the Session 1 frames: 100 % leave-one-bag-out (2178 hole observations, 6 layouts, one
-  lighting condition); the model is `perception_model.yaml`.
-* **Session 1:** the single high pose `scan_full` (tool0 ~0.8 m above the wood) sees all 3 tags
-  and all 121 holes, so the three-pose fallback is not needed. All labelled bags use it.
+  lighting condition). The model (`perception_model.yaml`) was retrained in Session 2 with the
+  game scans added (more black balls, the lab's lighting that day); the played game read every
+  human move correctly.
+* **One scan pose:** `scan_full` (camera ~0.8 m from the board) sees all 3 tags and all 121
+  holes, so the three-pose fallback was never needed. It is **adaptive** (`named_poses.yaml`
+  `adaptive: true`, `cc_tools/scan_pose.py`): the camera keeps the captured orientation and its
+  position is re-solved for the current board pose so every tag corner and ball cap projects
+  inside the image with `motion.yaml` → `scan_pose.margin_px` to spare.
 
 ## 7. Board placement and reach (implemented: `cc_tools/reach.py`)
 
@@ -189,14 +204,16 @@ pose) and in `go_to_pose` (refuses hole targets). The registration's sanity prio
 rejects a board that moved in x/y/yaw (`registration.yaml prior.position_fixed: false`);
 height and tilt are still enforced.
 
-**Session 1 placement** (`board_placement.yaml`, from `touch_board`, 3.6 mm RMS): centre at
+**Session 1 placement** (the original, `board_placement.yaml`, from `touch_board`, 3.6 mm RMS): centre at
 (0.009, 0.512) m in `base_link`, yaw 88.9°, wood top at z = −0.208 m. Holes at
 r ∈ [0.283, 0.809] m: passes with 3.3 cm near and 6.1 cm far margin.
 
 **Touch correction:** Session 1 found 3–8 mm horizontal and 3–5 mm vertical error between
 the camera registration and touched holes (mostly hand-eye error), against a 3 mm grasp
 corridor. `check_registration --save` fits a board-frame correction (dx, dy, dyaw, dz) from
-touched holes; `cc_tools.board_pose` applies it to the live TF for every motion tool.
+touched holes; `cc_tools.board_pose` applies it to the live TF for every motion tool. Best
+fit: 1.14 mm RMS left after correction (7 holes, 2026-12-08); the played game ran on a
+4.26 mm one (2026-12-09). It only works on a clamped board, with holes spread over the board.
 
 ## 7a. Commanded arm moves (`go_to_pose`)
 

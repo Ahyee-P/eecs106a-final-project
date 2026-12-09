@@ -16,7 +16,7 @@ What goes in (bags/ is git-ignored, so this is the only copy that leaves the lab
   * scan overlays (bags/scans/*/overlay.jpg): shrunk to --overlay-width px if OpenCV or Pillow
     is available (in the ros2 container, OpenCV is), else copied as they are;
   * a snapshot of src/cc_bringup/config/*.yaml (the calibration that produced the data) and
-    docs/session2_*.md;
+    docs/sessions/session2_*.md;
   * MANIFEST.txt: every file, its size and where it came from.
 What stays out: raw ROS bags (*.db3, *.mcap, hundreds of MB each), existing zips, the colour /
 depth PNGs (unless --images all), and *.bak backups.
@@ -103,8 +103,8 @@ def collect(args):
                 yield rel, p, 'overlay'
     for p in sorted((ROOT / 'src' / 'cc_bringup' / 'config').glob('*.yaml')):
         yield Path('config_snapshot') / p.name, p, 'text'
-    for p in sorted((ROOT / 'docs').glob('session2_*.md')):
-        yield Path('docs') / p.name, p, 'text'
+    for p in sorted((ROOT / 'docs' / 'sessions').glob('session2_*.md')):
+        yield Path('docs') / 'sessions' / p.name, p, 'text'
 
 
 def main(argv=None):

@@ -1,4 +1,4 @@
-# MPC for the precision segments (Phase 8)
+# MPC for the precision segments
 
 Package `cc_mpc`. Config: [mpc.yaml](../src/cc_bringup/config/mpc.yaml). Action:
 `/cc/mpc_segment` (`cc_interfaces/action/MpcSegment`), called by `move_ball` when
@@ -126,9 +126,9 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
   tolerated, so this is not an abort. On the lab PC, check `solve_time_max_ms` and
   `deadline_misses` in the results.
 
-## What the robot session should record
+## The planned robot comparison (not yet run)
 
-[session2_checklist.md](session2_checklist.md) step M runs the same out-and-back moves with
+[session2_checklist.md](sessions/session2_checklist.md) step M runs the same out-and-back moves with
 `--controller baseline` and `--controller mpc`. The MoveBall results and
 `bags/moves/moves_<date>.jsonl` give the real comparison per segment:
 
@@ -137,7 +137,8 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
 * peak acceleration and jerk;
 * solve times, deadline misses and slack steps.
 
-Only that data supports a claim about the MPC on the robot.
+Only that data supports a claim about the MPC on the robot. The baseline half exists (Session 2,
+47 moves); the MPC half does not, because no MPC segment completed (below).
 
 ## Robot results (Session 2, 2026-12-09)
 
@@ -161,5 +162,5 @@ the rest of the stack (camera, MoveIt, board_scan) and the node's own 500 Hz joi
 Next steps, offline first: reduce the work per step (`solver.max_iter` 150 → ~60, horizon 20 →
 ~12) or run at 25 Hz (`dt` 0.04, deadline 60 ms), re-check tracking and the corridor in
 `mpc_sim`, then measure the deadline on the lab PC with the full stack running before moving
-the arm. Logs: [session2_t2_log.md](session2_t2_log.md), `bags/mpc/20261209_*.csv`.
+the arm. Logs: [session2_t2_log.md](sessions/session2_t2_log.md), `bags/mpc/20261209_*.csv`.
 

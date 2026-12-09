@@ -1,5 +1,9 @@
 # Phase 0 — reconnaissance (2026-12-01)
 
+> Historical: written before Session 1. Several values were later measured and differ (finger
+> thickness 8 mm, not 10; the gripper is driven through the Robotiq URCap socket, not only the
+> toggle). The current values are in `src/cc_bringup/config/`.
+
 ## Lab repo inventory
 * ROS 2 Humble in the course `ros2` distrobox. Provided by the course (not in this repo):
   `ur_robot_driver`, `ur_moveit_config`, `realsense2_camera`, `ur7e_utils` (`enable_comms`,
