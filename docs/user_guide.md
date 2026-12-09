@@ -47,7 +47,7 @@ Regenerate them with `python3 docs/make_figures.py` after changing the DXF, the 
 |---|---|---|
 | host terminal | `distrobox enter ros2` | Enter the course ROS 2 Humble container |
 | container, `~/ros_workspaces` | `git clone git@github.com:Ahyee-P/eecs106a-final-project.git` | Get the repo (WS) |
-| WS | `git fetch && git checkout feature/final-session-prep && git pull` | The latest branch: everything up to the final session (all earlier branches are merged into it) |
+| WS | `git fetch && git checkout main && git pull` | The latest code: `main` has everything (all feature branches are merged into it) |
 | WS | `colcon build --symlink-install` | Build all packages (`prevLabs/` is ignored) |
 | WS | `source install/setup.bash` | Make the packages visible in this shell |
 | WS | `PYTEST_ADDOPTS="-p no:launch_testing" colcon test --packages-select cc_board cc_tools cc_registration cc_game cc_motion cc_mpc cc_perception && colcon test-result --verbose` | Unit tests (no robot needed). The `PYTEST_ADDOPTS` part works around a pytest 9 in `~/.local` that breaks Humble's `launch_testing` plugin (every package "fails" with `PluginValidationError` before running a test). |
