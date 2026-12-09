@@ -87,3 +87,74 @@ def load_players(cfg, board):
 def start_position(players, board):
     """Every player's 10 balls in their start triangle."""
     return {h: p.colour for p in players for h in board.triangles[p.start]}
+
+
+# ---- multiplayer set-up (the prompt in `play`) ----------------------------------------------
+PLAYER_COUNTS = (2, 3, 4, 6)
+# The board's ball set: which colour starts in which star point (session_layouts.yaml
+# `start_colours`; this copy is the fallback). Black sits in tri_090, which no 2/3/4-player
+# seating from tri_150 uses.
+START_COLOURS = {'tri_090': 'black', 'tri_030': 'white', 'tri_330': 'red',
+                 'tri_270': 'yellow', 'tri_210': 'green', 'tri_150': 'blue'}
+# Colours handed out, in order, when a seat's own triangle colour cannot be used
+SPARE_COLOURS = ('blue', 'red', 'green', 'yellow', 'white', 'black')
+
+
+def seat_triangles(n, first_triangle='tri_150'):
+    """Start triangles of seats 1..n (standard seating, counter-clockwise from the first)."""
+    if n not in SEATING:
+        raise ConfigError(f'{n} players have no standard seating; choose one of {PLAYER_COUNTS}')
+    a0 = int(first_triangle.split('_')[1])
+    return [_tri_name(a0 + d) for d in SEATING[n]]
+
+
+def seat_colours(triangles, start_colours=None):
+    """Colour per seat: the colour that starts in that triangle on the real board.
+
+    Black is used only when all six seats are taken: black balls are the hardest for the camera
+    (black ball in a black insert), so with fewer players a black seat gets the first spare
+    colour instead.
+    """
+    start_colours = dict(start_colours or START_COLOURS)
+    allow_black = len(triangles) == 6
+    out = []
+    for tri in triangles:
+        c = start_colours.get(tri)
+        if c is None or c in out or (c == 'black' and not allow_black):
+            c = next(s for s in SPARE_COLOURS
+                     if s not in out and (allow_black or s != 'black')
+                     and s not in [start_colours.get(t) for t in triangles])
+        out.append(c)
+    return out
+
+
+def multiplayer_cfg(base_cfg, n, robot_seats=(1,), start_colours=None):
+    """A copy of game.yaml's config with n players in standard seating.
+
+    robot_seats: 1-based seat numbers the robot plays (seat 1 = first_triangle, near the robot
+    by default); every other seat is a human. Players are named robot / robot2 ... and
+    human1, human2 ... (by seat order).
+    """
+    n = int(n)
+    if n not in PLAYER_COUNTS:
+        raise ConfigError(f'number of players must be one of {PLAYER_COUNTS}, got {n}')
+    robot_seats = sorted({int(s) for s in robot_seats})
+    if any(not 1 <= s <= n for s in robot_seats):
+        raise ConfigError(f'robot seats must be between 1 and {n}, got {robot_seats}')
+    first = base_cfg.get('first_triangle', 'tri_150')
+    tris = seat_triangles(n, first)
+    colours = seat_colours(tris, start_colours)
+    players, n_robot, n_human = [], 0, 0
+    for seat, (tri, colour) in enumerate(zip(tris, colours), start=1):
+        if seat in robot_seats:
+            n_robot += 1
+            name = 'robot' if n_robot == 1 else f'robot{n_robot}'
+            ctrl = 'robot'
+        else:
+            n_human += 1
+            name = 'human' if n - len(robot_seats) == 1 else f'human{n_human}'
+            ctrl = 'human'
+        players.append({'name': name, 'colour': colour, 'controller': ctrl, 'triangle': tri})
+    cfg = dict(base_cfg)
+    cfg['players'] = players
+    return cfg

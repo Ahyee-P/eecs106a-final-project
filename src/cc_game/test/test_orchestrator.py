@@ -52,17 +52,111 @@ def test_robot_and_scanned_human_turns(board, tmp_path):
     assert not any(r['manual_entry'] for r in recs if r['kind'] == 'human')
 
 
-def test_typed_human_move_and_illegal_retry(board):
+def illegal_move(orch):
+    """A physically possible but illegal move for the current player: (a, b)."""
+    g = orch.game
+    p = g.current
+    legal_ends = {(m[0], m[-1]) for m in g.legal_moves()}
+    for a in sorted(h for h, c in g.state.items() if c == p.colour):
+        for b in range(g.rules.n):
+            if b not in g.state and (a, b) not in legal_ends:
+                return a, b
+    raise AssertionError('no illegal move found')
+
+
+def test_typed_human_move_robot_makes_it_after_illegal_retry(board):
     orch, be = make(board, [])
     orch.init()
     orch.robot_turn(orch.game.current)
     p = orch.game.current
     legal = orch.game.legal_moves()[0]
-    be.answers = ['0 120', f'{legal[0]} {legal[-1]}']          # illegal first, then legal
+    a, b = illegal_move(orch)
+    be.answers = [f'{a} {b}', f'{legal[0]} {legal[-1]}']        # illegal first, then legal
     rec = orch.human_turn(p)
     assert rec['manual_entry'] and rec['move'] == [legal[0], legal[-1]]
+    assert rec['moved_by'] == 'robot' and not rec['forced'] and rec['verify'] == 'ok'
+    assert be.moves[-1] == (legal[0], legal[-1])                # the robot made it
     assert orch.game.state == be.truth
-    assert any('not legal' in a[1] for a in be.log if a[0] == 'ask')
+    assert any('ILLEGAL MOVE' in a[1] for a in be.log if a[0] == 'say')
+
+
+def test_typed_impossible_move_is_rejected(board):
+    orch, be = make(board, [])
+    orch.init()
+    orch.robot_turn(orch.game.current)
+    legal = orch.game.legal_moves()[0]
+    empty = next(h for h in range(board.num_holes) if h not in be.truth)
+    be.answers = [f'{empty} {legal[-1]}', f'{legal[0]} {legal[-1]}']
+    rec = orch.human_turn(orch.game.current)
+    assert rec['move'] == [legal[0], legal[-1]]
+    assert any('not possible' in a[1] for a in be.log if a[0] == 'say')
+
+
+def test_illegal_hand_move_then_corrected(board):
+    orch, be = make(board, [])
+    orch.init()
+    orch.robot_turn(orch.game.current)
+    a, b = illegal_move(orch)
+    legal = orch.game.legal_moves()[0]
+
+    def bad(backend):
+        backend.human_move(a, b)
+        return ''
+
+    def undo_and_play_legal(backend):
+        backend.human_move(b, a)
+        backend.human_move(legal[0], legal[-1])
+        return ''
+    be.answers = [bad, undo_and_play_legal]
+    rec = orch.human_turn(orch.game.current)
+    assert rec['move'] == [legal[0], legal[-1]] and not rec['forced']
+    assert rec['moved_by'] == 'hand' and orch.game.state == be.truth
+    assert any('ILLEGAL MOVE' in s[1] for s in be.log if s[0] == 'say')
+
+
+def test_illegal_hand_move_forced(board):
+    orch, be = make(board, [])
+    orch.init()
+    orch.robot_turn(orch.game.current)
+    a, b = illegal_move(orch)
+
+    def bad(backend):
+        backend.human_move(a, b)
+        return ''
+    be.answers = [bad, 'force']
+    turn = orch.game.turn
+    rec = orch.human_turn(orch.game.current)
+    assert rec['forced'] and rec['move'] == [a, b] and rec['illegal_reason']
+    assert orch.game.state == be.truth and orch.game.forced == [turn]
+    # the game goes on: the robot plays from the forced position
+    assert orch.robot_turn(orch.game.current)['verify'] == 'ok'
+
+
+def test_illegal_typed_move_forced_robot_makes_it(board):
+    orch, be = make(board, [])
+    orch.init()
+    orch.robot_turn(orch.game.current)
+    a, b = illegal_move(orch)
+    be.answers = [f'{a} {b}', 'force']
+    rec = orch.human_turn(orch.game.current)
+    assert rec['forced'] and rec['moved_by'] == 'robot' and rec['verify'] == 'ok'
+    assert be.moves[-1] == (a, b) and orch.game.state == be.truth
+
+
+def test_typed_move_already_made_by_hand(board):
+    orch, be = make(board, [])
+    orch.init()
+    orch.robot_turn(orch.game.current)
+    legal = orch.game.legal_moves()[0]
+    n_moves = len(be.moves)
+
+    def moved_and_typed(backend):
+        backend.human_move(legal[0], legal[-1])
+        return f'{legal[0]} {legal[-1]}'
+    be.answers = [moved_and_typed]
+    rec = orch.human_turn(orch.game.current)
+    assert rec['moved_by'] == 'hand' and len(be.moves) == n_moves     # robot did not move
+    assert orch.game.state == be.truth
 
 
 def test_unreadable_human_move_falls_back_to_typing(board):
@@ -147,9 +241,14 @@ def test_no_perception_mode(board):
     orch.init()
     orch.robot_turn(orch.game.current)
     legal = orch.game.legal_moves()[0]
-    be.answers = ['', f'{legal[0]} {legal[-1]}']
+    be.answers = ['', f'{legal[0]} {legal[-1]}', '']           # Enter = the robot makes it
     rec = orch.human_turn(orch.game.current)
-    assert rec['manual_entry'] and orch.game.state == be.truth
+    assert rec['manual_entry'] and rec['moved_by'] == 'robot' and orch.game.state == be.truth
+    orch.robot_turn(orch.game.current)
+    legal = orch.game.legal_moves()[0]
+    be.answers = [f'{legal[0]} {legal[-1]}', 'h']                # moved by hand already
+    rec = orch.human_turn(orch.game.current)
+    assert rec['moved_by'] == 'hand' and orch.game.state == be.truth
 
 
 def test_diff():
