@@ -5,17 +5,17 @@
 # Re-measure after a new hand-eye calibration or a new scan pose.
 surface: lip
 holes: [60, 64, 56, 0, 120, 10, 110]
-dx_mm: 15.08
-dy_mm: -4.83
-dz_mm: 10.13
-dyaw_deg: 1.059
-rms_before_mm: 16.61
-rms_after_mm: 1.14
-max_after_mm: 1.69
+dx_mm: -2.07
+dy_mm: -21.35
+dz_mm: 9.31
+dyaw_deg: 0.263
+rms_before_mm: 21.9
+rms_after_mm: 4.26
+max_after_mm: 7.91
 T_correction:
-- [0.999829, -0.018479, 0.0, 0.01508]
-- [0.018479, 0.999829, 0.0, -0.004831]
-- [0.0, 0.0, 1.0, 0.010134]
+- [0.999989, -0.004584, 0.0, -0.002069]
+- [0.004584, 0.999989, 0.0, -0.021347]
+- [0.0, 0.0, 1.0, 0.009311]
 - [0.0, 0.0, 0.0, 1.0]
-captured: '20261208_151109'
+captured: '20261209_130043'
 enabled: true

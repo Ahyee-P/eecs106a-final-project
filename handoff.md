@@ -1,54 +1,57 @@
-# Handoff: 2026-12-08 (final lab session)
+# Handoff: 2026-12-09 (after the final lab session)
 
 **Branch:** `feature/final-session-prep` (all earlier branches merged in; `main` stays at 9aa5210).
-**Tests:** 223 pass. Run with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 OPENBLAS_NUM_THREADS=1 colcon test ...`.
-**Status:** played on the robot: single moves and part of a game. Everything below the session's
-last game is **tested offline and on live data only, not yet on the arm.**
+**Tests:** run with `PYTEST_ADDOPTS="-p no:launch_testing" OPENBLAS_NUM_THREADS=1 colcon test ...`
+(or `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`).
+**Status:** Session 2 is done. **A full game was played on the robot** (88 turns, 44 / 44 robot
+moves first try, all human moves read by the camera). Baseline moves are reliable (B5 trials
+16 / 16). **The MPC never completed a segment on the robot**: solve time over the 20 ms budget.
+Details: [docs/session2_results.md](docs/session2_results.md); T2 logs:
+[docs/session2_t2_log.md](docs/session2_t2_log.md).
 
 ## Decided, and why
 
-- **Every move re-registers the board, and `scan_full` is solved per board pose.** Moves must follow
-  a moved board. Before, `check_placement --lock` froze the pose. Now `move_ball` registers at the
-  start of each move and refuses if it can't. `scan_full` (`adaptive: true`) keeps its camera
-  orientation and moves so all 3 tags and 121 holes fit with 30 px margin (about 0.85 m up).
-- **Levelling from the touched board plane, not depth.** Depth tilt was 1.3° off (±7 mm height at
-  the edges). Likely cause: the camera mount moved since the Session 1 hand-eye (23 mm offset).
-  `table_normal` is now the touched normal; the touch correction absorbs the offset.
-- **Placement band `r_max` 0.87 → 0.89 m**, the actual 35 % σ_min point (0.87 m was 45 %). The
-  advice now slides the board to centre it in the band, so neither end sits at a limit.
-- **`go_to_pose --hole` floor 0.020 m** (was 0.032). Open jaws along a hole row clear neighbours by ~9 mm.
-- **Perception retrained** on Session 1 + 42 game scans. Held-out black→empty errors 34 → 0;
-  Session 1 still 100 %. The game ignores scan changes on non-player balls (they never move), and
-  stops rescanning when the same holes stay unreadable.
-
-## Finished
-Build fixes; TF-lag fallback in registration; logging crashes (registration, mpc); socket gripper
-was silently replaced by toggle (IP lookup before spin); touch-correction duplicate-touch guard;
-all items above.
+- **Every move re-registers the board** (`motion.yaml` `reregister_each_move: true`), so a board
+  moved *between* moves is followed. It must not move *during* a move or a touch correction.
+  `scan_full` (`adaptive: true`) is solved per board pose.
+- **Levelling from the touched board plane, not depth** (depth tilt was 1.3° off).
+- **`mpc_controller` runs with one BLAS/OpenMP thread** (`game.launch.py`, 2026-12-09):
+  531 ms solves → 16 ms on the robot. Simulation on the lab PC: 4–4.5 ms single-threaded.
+- **Session 1 hand-eye kept.** The 2026-12-09 recalibration (10.8 px, 7.2 mm spread, 18 mm shift)
+  was rejected and reverted.
+- **Live touch correction: 2026-12-09 13:00**, 7 holes, 4.26 mm RMS left (saved above the 3 mm
+  default). Hole hovers looked centred and the whole game ran on it. The best one measured was
+  2026-12-08 15:11 (1.14 mm), on the original robot with the board in a different place
+  (`git show 6c626f3`).
 
 ## Left (in order)
-1. Relaunch `game.launch.py gripper:=socket`; confirm T2 says `gripper: socket (open 33.4 mm ...)`.
-2. `go_to_pose scan_full` at 30 %: new pose moves tool0 ~16 cm. Check all holes/tags in the image.
-3. `cc scan` on a known layout: scans now from ~0.85 m (calibrated at 0.78). Retrain if worse.
-4. Re-run A4c `check_registration --save` (current correction is a 5-hole refit, 1.5 mm rms), then A4d.
-5. B5 trials, C game with video, M MPC vs baseline, D copy `bags/` off (git ignores it).
+1. **MPC fit to the CPU budget, offline:** `solver.max_iter` 150 → ~60, horizon 20 → ~12, or 25 Hz
+   (`dt` 0.04). Check tracking and corridor in `mpc_sim`, then the deadline on the lab PC with
+   the full stack running. Then M1 / M2 on the robot (slider 100 %).
+2. **Report:** game and move data in `bags/games`, `bags/moves` (pack with
+   `python3 tools/export_session_data.py`); MPC robot numbers in `docs/mpc_design.md`.
+3. The **second robot** (used 2026-12-08 evening) measured holes 0 ↔ 120 at 625 mm (real 647)
+   with its calibration check passing. Ask lab staff before running moves on it.
+4. Redo `check_registration --save` on a clamped board if the next use needs edge accuracy.
+5. `gripper.yaml`: confirm the jaw direction (A4b) and clear `jaw_axis_in_tool0_deg` from `unverified`.
 
 ## Files that matter
-`src/cc_bringup/config/`: `registration.yaml` (level_reference, table_normal),
-`registration_correction.yaml`, `gripper_calibration.yaml`, `perception_model.yaml`,
-`placement.yaml`, `motion.yaml` (scan_pose, reregister_*, min_hole_height_m), `named_poses.yaml`.
-Code: `cc_tools/scan_pose.py` (new), `board_motion.py`, `reach.py`, `gripper.py`;
-`cc_motion/node.py`; `cc_registration/node.py`, `check_registration.py`; `cc_game/orchestrator.py`.
+`src/cc_bringup/config/`: `registration_correction.yaml`, `gripper_calibration.yaml`,
+`camera_extrinsics.yaml`, `mpc.yaml`, `motion.yaml`, `perception_model.yaml`, `placement.yaml`.
+`src/cc_bringup/launch/game.launch.py` (MPC thread env). `tools/export_session_data.py`.
 
 ## Tried, didn't work
-- **TF listener on its own thread:** no help (1/81 → 0/85 lookups). The Python node can't keep up
-  with ~430 Hz TF plus two image streams. Fixed instead with the "arm still since TF stamp" fallback.
-- **Rotating the scan camera** to fit the board: the 6-point star needs equal or more distance at
-  every yaw.
-- **13:48 touch correction:** Enter pressed twice → off-by-one → 307 mm fit. Refit from 5 good holes.
+- **MPC on the robot:** one BLAS thread and RViz off still left ~16 ms mean solves and 4 missed
+  30 ms deadlines per segment.
+- **Hand-eye 2026-12-09:** inconsistent samples (board/tag likely moved during capture).
+- **Touch correction on an unclamped board:** the same holes moved 5–6 mm between runs.
+  A 3-hole fit on holes 60/64/56 (one line) looked like 0.47 mm and was 5–9 mm off elsewhere.
+- **TF listener on its own thread** (Session 2 prep): no help; fixed with the "arm still since
+  TF stamp" fallback.
 
 ## Environment (lab PC, ros2 distrobox)
-`~/.local` numpy pinned to 1.26.4 (2.x broke cv2/cv_bridge); pytest 9 needs the env var above;
-a `lab6/.venv` is active in the container (`deactivate` if Python acts oddly).
-Set `OPENBLAS_NUM_THREADS=1` for the MPC: solve spikes 134 ms vs ~8 ms.
+`~/.local` has numpy 1.26.4 (2.x broke cv2/cv_bridge) and pytest 9.2 (needs the test env var
+above). A `lab6/.venv` may be active in the container (`deactivate` if Python acts oddly).
+`enable_comms` sets the speed slider to 20 % on every start. After a rebuild, re-source
+`install/setup.bash` in **every** open terminal, or T2's nodes die with `PackageNotFoundError`.
 The `origin` remote is HTTPS with no credentials; push over SSH (`git@github.com:Ahyee-P/...`).

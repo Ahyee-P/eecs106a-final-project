@@ -26,8 +26,9 @@ bumped during one, so every session starts with section 3a. Session timelines:
 * "**Own terminal**" means the command keeps running: open a new tab (Ctrl+Shift+T) and leave
   it there. "**Tool terminal**" means it runs, prints and exits; reuse one tab for these.
 * Stop things with **Ctrl+C**, never Ctrl+Z (Ctrl+Z leaves the process running).
-* Recordings and reports go to `WS/bags/<session>/` (git-ignored, large). Copy them to the
-  shared drive at the end of the session.
+* Recordings and reports go to `WS/bags/<session>/` (git-ignored, large). At the end of the
+  session pack them with `python3 tools/export_session_data.py` (section 7) and put the zip on
+  the shared drive.
 * Use **`python3`** and **`pip3`**: the lab computer has no `python` command.
 
 ### Reference pictures
@@ -49,7 +50,7 @@ Regenerate them with `python3 docs/make_figures.py` after changing the DXF, the 
 | WS | `git fetch && git checkout feature/final-session-prep && git pull` | The latest branch: everything up to the final session (all earlier branches are merged into it) |
 | WS | `colcon build --symlink-install` | Build all packages (`prevLabs/` is ignored) |
 | WS | `source install/setup.bash` | Make the packages visible in this shell |
-| WS | `colcon test --packages-select cc_board cc_tools cc_registration cc_game cc_motion cc_mpc cc_perception && colcon test-result --verbose` | Unit tests (no robot needed) |
+| WS | `PYTEST_ADDOPTS="-p no:launch_testing" colcon test --packages-select cc_board cc_tools cc_registration cc_game cc_motion cc_mpc cc_perception && colcon test-result --verbose` | Unit tests (no robot needed). The `PYTEST_ADDOPTS` part works around a pytest 9 in `~/.local` that breaks Humble's `launch_testing` plugin (every package "fails" with `PluginValidationError` before running a test). |
 
 Rebuild (`colcon build --symlink-install`) after adding or renaming files, or after changing
 `setup.py` or `package.xml`. Edits to existing Python or YAML files need no rebuild thanks to
@@ -192,7 +193,17 @@ git add src/cc_bringup/config && git commit -m "Session calibration results" && 
 * **No `/joint_states` / controllers FAIL**: T1 (`enable_comms`) is not running, or the
   pendant program is not in remote control. Restart T1.
 * **`TF tool0 -> camera_link` FAIL**: T2's `camera_tf` is still waiting for the RealSense
-  TF. Check that the camera is plugged in (`rs-enumerate-devices`).
+  TF, or it crashed. Look in the T2 log for `published static tool0 -> camera_link`. If the
+  camera is not plugged in: `rs-enumerate-devices`. If the log has `process has died`, see the
+  next item.
+* **T2: `PackageNotFoundError: No package metadata was found for cc-tools`** (or cc-motion,
+  cc-mpc, cc-registration, cc-perception), and those nodes die at start-up: T2's shell was
+  sourced before the last build. Ctrl+C, `source install/setup.bash` (from WS) and relaunch.
+  `echo $PYTHONPATH | tr ':' '\n' | grep /build/` should list the `build/cc_*` folders.
+* **`ros2 run`: "No executable found"**: wrong package. `check_registration` and
+  `board_registration` are in `cc_registration`, not `cc_tools`. Tab-complete
+  `ros2 run <package> ` to see what a package has.
+* **`check_system` saved to `bags/session1/`**: that is its default; add `--session session2`.
 * **`velocity_test` says the arm is moving**: Ctrl+C freedrive (T4) and wait for the arm to
   settle.
 * **`velocity_test` printed `FAILED TO SWITCH BACK`**: run the printed
@@ -223,8 +234,42 @@ git add src/cc_bringup/config && git commit -m "Session calibration results" && 
 * **A move failed holding a ball** (`robot_holding_ball: true`): take the ball by hand
   (`gripper open`), then `cc stop` to clear the state.
 * **MPC: `NOT_AT_START` / speed scaling**: slider to 100 %; that segment already ran on the
-  baseline. **Arm left on `forward_velocity_controller`**: `ros2 control switch_controllers
+  baseline. `enable_comms` sets the slider to 20 % every time T1 starts.
+* **MPC: `N missed deadlines`, or `solve` in the hundreds of ms in the T2 log**: the solve does
+  not fit in the 20 ms period. `game.launch.py` already gives `mpc_controller` one BLAS thread
+  (without it: 531 ms on the lab PC). Check the budget offline with `ros2 run cc_mpc mpc_sim`
+  (single-threaded it should print ~4–5 ms). With the whole stack running it still took ~16 ms
+  in Session 2 and missed deadlines; see [session2_results.md](session2_results.md).
+* **`gripper`: `TimeoutError` in `_cmd`**: the URCap server accepted the connection but does not
+  answer. Use the pendant's Robotiq toolbar (Reset, Activate), or
+  `ros2 service call /reset_gripper std_srvs/srv/Trigger {}`; then retry. Never force the jaws
+  open by hand. **Arm left on `forward_velocity_controller`**: `ros2 control switch_controllers
   --deactivate forward_velocity_controller --activate scaled_joint_trajectory_controller`.
 * **Fingers land off-centre over a hole**: redo `check_registration --save` (section 3a step 6).
+* **`check_registration`: every hole says BAD**: normal. Each hole is compared with the raw
+  camera registration (Session 2: 10–30 mm). What counts is the last line, `horizontal error
+  after it: rms ...` (aim for < 1.5 mm).
+* **`check_registration`: the RMS after the correction stays at 4–8 mm**: usually the board
+  moves while you touch (clamp it; re-touching a hole should repeat within ~1 mm). Use all 7
+  holes; never fit only holes on one line (60, 64, 56). If it still fails on a robot other than
+  the usual one, compare the base-frame tip positions of holes 0 and 120 in the saved yaml: they
+  should be ~645 mm apart (the board says 647). Session 2's second robot gave 625 mm.
 * `<file>.bak` files next to the config are the tools' automatic backups of the previous
   version. They are git-ignored; delete them once the new values are committed.
+
+## 7. Sharing the session data
+
+`bags/` is git-ignored and the raw bags are large (Session 1: ~1.7 GB). Pack the useful part:
+
+```bash
+python3 tools/export_session_data.py                  # -> bags/exports/session_data_<time>.zip
+python3 tools/export_session_data.py --since 20261208 --out ~/session2_data.zip
+python3 tools/export_session_data.py --images none     # text only, well under 1 MB
+```
+
+It takes every result file (`*.yaml`, `*.jsonl`, `*.csv`, ...: moves, games, MPC segment logs,
+check reports, hand-eye samples, scan results, bag labels), the scan overlays (shrunk to 960 px
+wide when OpenCV or Pillow is available: run it in the ros2 container), a snapshot of
+`src/cc_bringup/config/` and `docs/session2_*.md`, plus a `MANIFEST.txt`. Raw `*.db3` bags, zips
+and the full colour/depth PNGs stay out (`--images all` adds the PNGs). It warns when the zip is
+over 25 MB, the usual email limit; put it on Google Drive then.

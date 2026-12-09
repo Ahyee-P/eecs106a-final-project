@@ -138,3 +138,28 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
 * solve times, deadline misses and slack steps.
 
 Only that data supports a claim about the MPC on the robot.
+
+## Robot results (Session 2, 2026-12-09)
+
+No MPC segment completed on the robot. All three attempts (`cc move 64 60 --controller mpc`)
+aborted in `DESCEND_TO_GRASP`, safely: velocity ramped to zero and the arm went back to
+`scaled_joint_trajectory_controller`.
+
+| Set-up | Solve mean / max | Deadline misses | Abort reason |
+|---|---|---|---|
+| default threading | 531.5 / 733.9 ms | 2 | speed scaling dropped to 0 % (robot stopped) |
+| one BLAS thread | 15.7 / 32.2 ms | 4 | 4 missed deadlines (limit 3) |
+| one BLAS thread, RViz off | (not copied) | 4 | 4 missed deadlines |
+
+The same code in `mpc_sim` on the lab PC: 33–65 / 175–288 ms with default threading,
+**4.0–4.5 / 7–10 ms** single-threaded. Multi-threaded BLAS fought the other nodes for cores, so
+`game.launch.py` now starts `mpc_controller` with `OPENBLAS_NUM_THREADS=1` (and the OpenMP / MKL
+equivalents). The remaining factor of ~4 between simulation and robot is CPU contention from
+the rest of the stack (camera, MoveIt, board_scan) and the node's own 500 Hz joint-state and
+250 Hz command threads under the Python GIL.
+
+Next steps, offline first: reduce the work per step (`solver.max_iter` 150 → ~60, horizon 20 →
+~12) or run at 25 Hz (`dt` 0.04, deadline 60 ms), re-check tracking and the corridor in
+`mpc_sim`, then measure the deadline on the lab PC with the full stack running before moving
+the arm. Logs: [session2_t2_log.md](session2_t2_log.md), `bags/mpc/20261209_*.csv`.
+

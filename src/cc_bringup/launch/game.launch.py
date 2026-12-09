@@ -31,8 +31,14 @@ def generate_launch_description():
                 output='screen')
     move_ball = Node(package='cc_motion', executable='move_ball', name='move_ball',
                      output='screen', parameters=[{'gripper': LaunchConfiguration('gripper')}])
+    # One BLAS/OpenMP thread: the MPC's QP is small, and a multi-threaded numpy fights the
+    # other nodes for cores. Measured on the lab PC (mpc_sim): solve 33-65 / 175-288 ms
+    # mean/max by default vs 4-4.5 / 7-10 ms single-threaded; on the robot it reached 531 ms
+    # and the segment aborted. The 50 Hz loop needs < 20 ms.
     mpc = Node(package='cc_mpc', executable='mpc_controller', name='mpc_controller',
-               output='screen', condition=IfCondition(LaunchConfiguration('launch_mpc')))
+               output='screen', condition=IfCondition(LaunchConfiguration('launch_mpc')),
+               additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1',
+                               'MKL_NUM_THREADS': '1'})
     return LaunchDescription([
         DeclareLaunchArgument('gripper', default_value='',
                               description='auto|socket|toggle|none ("" = motion.yaml)'),

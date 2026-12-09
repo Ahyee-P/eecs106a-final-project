@@ -1,5 +1,10 @@
 # Robot Session 2 (the last one): from first build to a played game
 
+> **Done 2026-12-08 / 09.** Results, problems and what is still open:
+> [session2_results.md](session2_results.md); T2 log excerpts:
+> [session2_t2_log.md](session2_t2_log.md). A full game was played (44 / 44 robot moves);
+> the MPC did not complete a segment on the robot (solve time over budget).
+
 Goal, in priority order. If time runs out, stop at the end of a block. Everything after it
 is optional.
 
@@ -21,8 +26,9 @@ needs the two-line prefix (distrobox, `cd` to WS, `source install/setup.bash`).
 * `ros2 run cc_motion cc stop` cancels everything in software. It does not replace the e-stop.
 
 **Bring:** the board with inserts, about 25 balls (10 per colour plus spares), calipers, the
-printed hole map ([board_hole_map.svg](board_hole_map.svg)), a phone for video, and a USB
-drive.
+printed hole map ([board_hole_map.svg](board_hole_map.svg)), tape or clamps for the board, and
+a phone for video. No USB drive needed: `tools/export_session_data.py` makes a zip for email or
+Google Drive (step D).
 
 ## A. Setup (target: 45 min)
 
@@ -71,14 +77,22 @@ Put **one** ball in hole 60. Hole 64 must be empty. Set the slider to 30 %.
 | M2 | **Comparison** | `cc sequence src/cc_bringup/config/trials.yaml --controller mpc`, then the same with `--controller baseline` (if B5 was not run) | Per-segment metrics for both controllers, from `bags/moves/moves_<date>.jsonl`. This is the report's real comparison (see [mpc_design.md](mpc_design.md)). |
 | M3 | **Optional** | If M1 and M2 are clean, set `move_ball.controller` to `mpc` for all four segments and play part of the game on it | Video. |
 
+Session 2: the solve time did not fit the 20 ms period on the lab PC (531 ms with default
+threading, 16 / 32 ms after the launch file's one-thread fix; 4 missed deadlines → abort).
+Before the next try, check the budget with `ros2 run cc_mpc mpc_sim` and retune offline (see
+[session2_results.md](session2_results.md#mpc-on-the-robot)).
+
 If the MPC misbehaves, do **not** debug it on the robot for more than 10 minutes. The
 baseline is the demo controller. Record what happened: the CSVs in `bags/mpc/` and the T2 log.
 
 ## D. Wrap-up (last 15 min, do not skip)
 
 1. Ctrl+C T2 and T1. Run `ros2 run ur7e_utils tuck` if needed.
-2. Copy `bags/moves`, `bags/mpc`, `bags/scans`, `bags/games` and `bags/session2` to the
-   USB drive or shared drive.
+2. Pack the data: `python3 tools/export_session_data.py` (in the ros2 container, so the scan
+   overlays are shrunk). It writes `bags/exports/session_data_<time>.zip` with the moves,
+   games, MPC logs, scans, check reports and a config snapshot, but not the raw `*.db3` bags.
+   Email it (if under 25 MB) or upload it to the shared Google Drive. See
+   [user_guide.md section 7](user_guide.md#7-sharing-the-session-data).
 3. Commit the config that changed: `git add src/cc_bringup/config && git commit -m "Session 2
    calibration: gripper, touch correction" && git push`. This includes
    `gripper_calibration.yaml`, `registration_correction.yaml` and `gripper.yaml`.

@@ -6,7 +6,10 @@ move. The project plan is in
 [ME_206A_Final_Project_Workflow.md](ME_206A_Final_Project_Workflow.md).
 
 * **How to run things: [docs/user_guide.md](docs/user_guide.md)**
-* **The final robot session: [docs/session2_checklist.md](docs/session2_checklist.md)**
+* **The final robot session: [docs/session2_checklist.md](docs/session2_checklist.md),
+  [results](docs/session2_results.md)** (a full game played; MPC not yet within its time budget
+  on the robot), [T2 log excerpts](docs/session2_t2_log.md)
+* Sharing robot data: `python3 tools/export_session_data.py` (zip of `bags/` without the raw bags)
 * Design: [docs/architecture.md](docs/architecture.md), MPC: [docs/mpc_design.md](docs/mpc_design.md)
 * Session 1: [docs/session1_checklist.md](docs/session1_checklist.md),
   [results](docs/session1_results.md). Recon: [docs/phase0_recon.md](docs/phase0_recon.md),
@@ -39,7 +42,7 @@ src/cc_perception/         board scan: which hole holds which colour
 src/cc_motion/             MoveBall action server, planner, gripper back-ends, `cc` CLI
 src/cc_mpc/                constrained MPC, QP solver, safety layer, simulation
 src/cc_game/               rules, players, greedy AI, orchestrator, `play`
-tools/                     offline analysis scripts (placement study)
+tools/                     offline scripts (placement study, export_session_data.py)
 prevLabs/                  previous lab code (reference only; not built)
 docs/                      design notes, guides, figures
 ```
