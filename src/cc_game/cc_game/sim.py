@@ -10,13 +10,15 @@ import statistics
 import sys
 
 from cc_game.engine import Game
-from cc_game.players import COLOURS
+from cc_game.players import seat_colours, seat_triangles
 
 
 def all_robot_cfg(n, first='tri_150', rules=None, seed=0):
+    """n greedy players in standard seating, with the board's colours (black only for 6)."""
+    tris = seat_triangles(n, first)
     return {'first_triangle': first, 'seed': seed, 'rules': rules or {},
-            'players': [{'name': f'p{i + 1}', 'colour': COLOURS[i], 'controller': 'robot'}
-                        for i in range(n)]}
+            'players': [{'name': f'p{i + 1}', 'colour': c, 'controller': 'robot'}
+                        for i, c in enumerate(seat_colours(tris))]}
 
 
 def run_game(board, cfg):

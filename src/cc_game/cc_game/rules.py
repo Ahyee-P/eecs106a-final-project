@@ -147,25 +147,44 @@ class Rules:
         return (all(h in state for h in holes)
                 and any(state[h] == colour for h in holes))
 
+    @staticmethod
+    def detect_move(before, after):
+        """Which single ball moved between two positions? Returns ((a, b, colour) or None, why).
+
+        Exactly one hole must have emptied and one empty hole filled, with the same colour, and
+        nothing else may have changed. Legality is NOT checked (see is_legal): a detected move
+        can be illegal, and the caller decides what to do with it.
+        """
+        removed = [h for h in before if h not in after or after[h] != before[h]]
+        added = [h for h in after if h not in before or before[h] != after[h]]
+        if not removed and not added:
+            return None, 'no change on the board'
+        recoloured = sorted(h for h in removed if h in after)
+        if recoloured:
+            return None, (f'holes {recoloured} changed colour '
+                          f'({", ".join(f"{h}: {before[h]} -> {after[h]}" for h in recoloured)}; '
+                          'a misread, or balls were swapped)')
+        if len(removed) != 1 or len(added) != 1:
+            return None, (f'expected one ball to move; balls left {sorted(removed)} and '
+                          f'appeared in {sorted(added)}')
+        a, b = removed[0], added[0]
+        if before[a] != after[b]:
+            return None, (f'a {before[a]} ball left {a} but a {after[b]} ball appeared in {b} '
+                          '(a misread?)')
+        return (a, b, before[a]), 'ok'
+
     def infer_move(self, before, after, colour, goal=None):
         """What did `colour` do between two scans? Returns (path or None, message).
 
         Exactly one ball of that colour must have left a hole and one must have appeared in
         an empty hole; nothing else may have changed; the move must be legal.
         """
-        removed = [h for h in before if h not in after or after[h] != before[h]]
-        added = [h for h in after if h not in before or before[h] != after[h]]
-        if not removed and not added:
-            return None, 'no change on the board'
-        bad = [h for h in removed if before[h] != colour] + [h for h in added
-                                                             if after[h] != colour]
-        if bad:
-            return None, (f'holes {sorted(set(bad))} changed but do not hold {colour} '
-                          'before/after (another colour moved, or a misread)')
-        if len(removed) != 1 or len(added) != 1:
-            return None, (f'expected one {colour} ball to move; it left {sorted(removed)} and '
-                          f'appeared in {sorted(added)}')
-        a, b = removed[0], added[0]
+        mv, why = self.detect_move(before, after)
+        if mv is None:
+            return None, why
+        a, b, moved = mv
+        if moved != colour:
+            return None, f'a {moved} ball moved ({a} -> {b}), not a {colour} one'
         ok, why = self.is_legal(before, colour, [a, b], goal)
         if not ok:
             return None, f'illegal move: {why}'
