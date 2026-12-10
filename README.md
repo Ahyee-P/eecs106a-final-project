@@ -22,7 +22,8 @@ Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results
 
 ### After Session 2 (offline, branch `feature/multiplayer-legality-mpc`, not yet run on the robot)
 
-* **Multiplayer:** `play` asks for 2, 3, 4 or 6 players and the robot's seats; black is used
+* **Multiplayer:** `play` asks for 2, 3, 4 or 6 players, then which colours are
+  human-controlled (`none` = all robot), shows the summary and starts on `go`; black is used
   only with 6. Balls of colours nobody plays are fixed obstacles, and scan changes on them
   are ignored. Human moves are made by hand (scanned) or typed `from to` (the robot makes
   them). See [architecture §7b](docs/architecture.md#7b-the-game-cc_game).

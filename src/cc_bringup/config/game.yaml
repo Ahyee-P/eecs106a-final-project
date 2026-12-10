@@ -1,8 +1,9 @@
 # Game setup for `ros2 run cc_game play` (cc_game/players.py documents the format).
-# By default `play` ASKS for the number of players (2, 3, 4 or 6) and the robot's seats, and
-# builds the player list itself: standard seating counter-clockwise from first_triangle, each
-# seat with the colour that starts in its star point (session_layouts.yaml start_colours),
-# black only with 6 players. `--players N --robot-seats 1` skips the prompts.
+# By default `play` ASKS for the number of players (2, 3, 4 or 6) and which colours are
+# human-controlled ("none" = robot plays all), shows a summary and starts on "go". It builds the
+# player list itself: standard seating counter-clockwise from first_triangle, each seat with the
+# colour that starts in its star point (session_layouts.yaml start_colours), black only with 6
+# players. `--players 4 --humans red green` skips the questions.
 # The `players` list below is used only with `play --config <this file>` (turn order = list
 # order; with no `triangle` per player the standard seating is used).
 #

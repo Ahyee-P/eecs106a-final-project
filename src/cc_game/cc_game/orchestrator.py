@@ -216,7 +216,7 @@ class Orchestrator:
                 self._log(rec)
                 n += 1
             if g.winner:
-                self.b.say(f'*** {g.winner.name} ({g.winner.colour}) wins after {g.turn} moves ***')
+                self.b.say(f'*** {g.winner.label} wins after {g.turn} moves ***')
             return g.winner
         except Stop:
             self.b.say('stopped by the operator. Restart with --resume to continue from a scan.')
@@ -231,7 +231,7 @@ class Orchestrator:
         """(ok, why) for player p moving the ball on a to b (or along path)."""
         colour = colour if colour is not None else before.get(a)
         if colour is not None and colour != p.colour:
-            return False, (f'that is a {colour} ball; {p.name} plays {p.colour}')
+            return False, (f'that is a {colour} ball; {p.label} plays {p.colour}')
         return self.game.rules.is_legal(before, p.colour, path or [a, b], p.goal)
 
     @staticmethod
@@ -254,7 +254,7 @@ class Orchestrator:
         after = None                    # the latest scan taken during this turn
         pending = None                  # illegal move awaiting "force": (path, typed)
         pending_why = ''
-        ans = self._ask(f'{p.name} ({p.colour}, {p.start} -> {p.goal}): make your move on the '
+        ans = self._ask(f'{p.label}, {p.start} -> {p.goal}: make your move on the '
                         'board and press Enter, or type "from to" and the robot makes it > ')
         while True:
             if ans.lower() == 'force':
@@ -347,7 +347,7 @@ class Orchestrator:
                 self.b.typed_move(path)                             # simulator: move the ball
             g.play(path, force=force)
             return self._human_rec(path, typed=True, by='hand', forced=force, why=why)
-        self.b.say(f'robot makes {p.name}\'s move {a} -> {b}')
+        self.b.say(f'robot makes {p.label}\'s move {a} -> {b}')
         res, attempts = self._execute(a, b)
         g.play(path, force=force)
         rec = self._human_rec(path if not force else [a, b], typed=True, by='robot',
@@ -397,11 +397,11 @@ class Orchestrator:
         path = g.robot_move()
         if path is None:
             g.pass_turn()
-            self.b.say(f'{p.name} has no legal move: pass')
+            self.b.say(f'{p.label} has no legal move: pass')
             return {'kind': 'robot', 'move': None}
         a, b = path[0], path[-1]
         via = f' via {path}' if len(path) > 2 else ''
-        self.b.say(f'{p.name} ({p.colour}) moves {a} -> {b}{via}')
+        self.b.say(f'{p.label} moves {a} -> {b}{via}')
         res, attempts = self._execute(a, b)
         g.play(path)
         rec = {'kind': 'robot', 'move': [a, b], 'path': path, 'attempts': attempts,

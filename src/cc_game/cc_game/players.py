@@ -41,6 +41,13 @@ class Player:
     def is_robot(self):
         return self.controller == 'robot'
 
+    @property
+    def label(self):
+        """How the console names the player: 'green (human)', or 'you (red)'."""
+        if self.name == self.colour:
+            return f'{self.colour} ({self.controller})'
+        return f'{self.name} ({self.colour})'
+
 
 def _tri_name(angle):
     return f'tri_{int(angle) % 360:03d}'
@@ -128,22 +135,38 @@ def seat_colours(triangles, start_colours=None):
     return out
 
 
-def multiplayer_cfg(base_cfg, n, robot_seats=(1,), start_colours=None):
+def game_colours(n, first_triangle='tri_150', start_colours=None):
+    """The colours in play with n players, in turn order."""
+    return seat_colours(seat_triangles(n, first_triangle), start_colours)
+
+
+def multiplayer_cfg(base_cfg, n, robot_seats=(1,), start_colours=None, human_colours=None):
     """A copy of game.yaml's config with n players in standard seating.
 
-    robot_seats: 1-based seat numbers the robot plays (seat 1 = first_triangle, near the robot
-    by default); every other seat is a human. Players are named robot / robot2 ... and
-    human1, human2 ... (by seat order).
+    human_colours: the colours humans play; the robot plays every other colour. Players are
+    then named by their colour. (Without it, robot_seats: 1-based seat numbers the robot plays,
+    players named robot / robot2 ... and human1, human2 ...)
     """
     n = int(n)
     if n not in PLAYER_COUNTS:
         raise ConfigError(f'number of players must be one of {PLAYER_COUNTS}, got {n}')
-    robot_seats = sorted({int(s) for s in robot_seats})
-    if any(not 1 <= s <= n for s in robot_seats):
-        raise ConfigError(f'robot seats must be between 1 and {n}, got {robot_seats}')
     first = base_cfg.get('first_triangle', 'tri_150')
     tris = seat_triangles(n, first)
     colours = seat_colours(tris, start_colours)
+    if human_colours is not None:
+        human_colours = {str(c).lower() for c in human_colours}
+        bad = sorted(human_colours - set(colours))
+        if bad:
+            raise ConfigError(f'{", ".join(bad)} not in a {n}-player game; colours: '
+                              f'{", ".join(colours)}')
+        players = [{'name': c, 'colour': c, 'controller': 'human' if c in human_colours
+                    else 'robot', 'triangle': t} for t, c in zip(tris, colours)]
+        cfg = dict(base_cfg)
+        cfg['players'] = players
+        return cfg
+    robot_seats = sorted({int(s) for s in robot_seats})
+    if any(not 1 <= s <= n for s in robot_seats):
+        raise ConfigError(f'robot seats must be between 1 and {n}, got {robot_seats}')
     players, n_robot, n_human = [], 0, 0
     for seat, (tri, colour) in enumerate(zip(tris, colours), start=1):
         if seat in robot_seats:

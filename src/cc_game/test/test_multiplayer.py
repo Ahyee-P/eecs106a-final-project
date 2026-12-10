@@ -50,16 +50,60 @@ def test_bad_counts_are_rejected():
         multiplayer_cfg(BASE, 3, robot_seats=[4])
 
 
-def test_prompt(board):
-    answers = iter(['5', '7', '4', 'x', '1 3'])
+def test_human_colours(board):
+    cfg = multiplayer_cfg(BASE, 4, human_colours=['red', 'GREEN'])
+    players = load_players(cfg, board)
+    assert [(p.colour, p.controller) for p in players] == \
+        [('blue', 'robot'), ('green', 'human'), ('red', 'human'), ('white', 'robot')]
+    assert players[1].label == 'green (human)' and players[0].label == 'blue (robot)'
+    assert all(p.is_robot for p in load_players(multiplayer_cfg(BASE, 3, human_colours=[]),
+                                                board))
+    with pytest.raises(ConfigError):
+        multiplayer_cfg(BASE, 2, human_colours=['black'])      # black only with 6
+
+
+def scripted(answers):
+    it = iter(answers)
     out = []
-    cfg = ask_players(BASE, ask=lambda _: next(answers), say=out.append)
-    assert len(cfg['players']) == 4
-    assert [p['controller'] for p in cfg['players']] == ['robot', 'human', 'robot', 'human']
-    assert any('seat 4' in s for s in out)
-    defaults = iter(['', ''])
-    cfg = ask_players(BASE, ask=lambda _: next(defaults), say=lambda _: None)
-    assert [p['controller'] for p in cfg['players']] == ['robot', 'human']
+    return (lambda prompt: (out.append(('ask', prompt)), next(it))[1]), out
+
+
+def test_prompt_colours_summary_and_go(board):
+    ask, out = scripted(['5', '4', 'purple', 'black', 'Red, green', 'maybe', 'go'])
+    said = []
+    cfg = ask_players(BASE, ask=ask, say=said.append)
+    assert [(p['colour'], p['controller']) for p in cfg['players']] == \
+        [('blue', 'robot'), ('green', 'human'), ('red', 'human'), ('white', 'robot')]
+    text = '\n'.join(said)
+    assert 'not in this game' in text                           # purple, and black with 4
+    assert '4 players' in text
+    assert 'human-controlled: green, red' in text and 'robot-controlled: blue, white' in text
+    assert any('"go"' in p for _, p in out)                     # asked for go, "maybe" refused
+
+
+def test_prompt_none_means_all_robot_and_back(board):
+    ask, _ = scripted(['2', 'red', 'back', '6', 'none', 'go'])
+    said = []
+    cfg = ask_players(BASE, ask=ask, say=said.append)
+    assert len(cfg['players']) == 6 and all(p['controller'] == 'robot' for p in cfg['players'])
+    assert 'black' in [p['colour'] for p in cfg['players']]
+    assert 'human-controlled: none' in '\n'.join(said)
+
+
+def test_prompt_quit_before_go():
+    ask, _ = scripted(['2', 'red', 'q'])
+    with pytest.raises(SystemExit):
+        ask_players(BASE, ask=ask, say=lambda _: None)
+
+
+def test_command_line_values_and_no_confirm():
+    ask, out = scripted([])
+    cfg = ask_players(BASE, ask=ask, say=lambda _: None, n=3, humans=['yellow'], confirm=False)
+    assert [p['controller'] for p in cfg['players']] == ['robot', 'human', 'robot']
+    assert not out
+    ask, out = scripted(['white', 'go'])                         # bad --humans -> asked instead
+    cfg = ask_players(BASE, ask=ask, say=lambda _: None, n=3, humans=['red'])
+    assert [p['colour'] for p in cfg['players'] if p['controller'] == 'human'] == ['white']
 
 
 def scripted_humans(orch_ref):
@@ -74,7 +118,7 @@ def scripted_humans(orch_ref):
 
 @pytest.mark.parametrize('n', [3, 4, 6])
 def test_multiplayer_game_runs(board, n):
-    cfg = multiplayer_cfg(BASE, n, robot_seats=[1])
+    cfg = multiplayer_cfg(BASE, n, human_colours=seat_colours(seat_triangles(n))[1:])
     truth = start_position(load_players(cfg, board), board)
     ref = []
     be = SimBackend(truth, scripted_answers=[scripted_humans(ref) for _ in range(3 * n)],

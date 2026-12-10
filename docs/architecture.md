@@ -228,8 +228,10 @@ fit: 1.14 mm RMS left after correction (7 holes, 2026-12-08); the played game ra
 
 ## 7b. The game (`cc_game`)
 
-* **Players.** `play` asks for the number of players (2, 3, 4 or 6; 5 has no standard
-  seating) and which seats the robot plays. Seats are in turn order, counter-clockwise from
+* **Players.** `play` asks for the total number of players (2, 3, 4 or 6; 5 has no standard
+  seating), then which of that game's colours are human-controlled (or `none`: the robot plays
+  every colour); every other colour is robot-controlled. It prints a summary and waits for
+  `go`. Players are named by colour (`green (human)`). Turn order is counter-clockwise from
   `first_triangle` (`tri_150`, near the robot) in the standard seatings: 2 = opposite points,
   3 = alternate points, 4 = two opposite pairs, 6 = all. Each seat plays the colour that starts
   in its star point on the real board (`session_layouts.yaml` → `start_colours`): 2 players
