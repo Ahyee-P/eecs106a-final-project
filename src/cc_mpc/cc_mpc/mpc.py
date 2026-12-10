@@ -23,7 +23,17 @@ Soft     corridor: TCP xy within r_corridor of the hole axis    (inscribed octag
 Reference: a point on the hole axis moving from the start height to the goal height with a
          trapezoidal speed profile; it holds at the goal, so the terminal cost brings the arm
          to rest there.
-Condensed QP in U = [u_0..u_N-1] (6N) plus 2N slacks, solved by qp.DenseADMM (warm-started).
+Move blocking: the input is held constant over blocks of steps (`blocks`, e.g. [1, 1, 2, 2, 2,
+         4, 4, 4] for N = 20: fine near now, coarse at the end of the horizon). The corridor,
+         floor and velocity constraints are imposed at the block ends. For the velocity limit
+         this is exact (piecewise-constant acceleration -> velocity is linear within a block);
+         for the corridor and floor the fine early blocks are where it matters, since only
+         u_0 is applied. blocks = [1] * N is the unblocked problem.
+Condensed QP in the blocked inputs (6 x blocks) plus 2 slacks per block end, solved by
+qp.DenseADMM (warm-started, time-budgeted). The cost and constraint matrices are assembled
+from Kronecker products of small constant matrices with the 3x6 Jacobians, so a step costs
+about 1 ms (Session 2: the unblocked 160-variable / 460-row QP rebuilt densely took 4-5 ms in
+simulation and ~16 ms on the lab PC under load, and missed its deadlines).
 """
 
 import math
@@ -42,8 +52,22 @@ DEFAULTS = {
     'slack': {'linear_per_mm': 1.0, 'quadratic_per_mm2': 10.0},
     'funnel': {'slope': 0.3, 'engage_above_ball_top_m': 0.010},
     'reference': {'speed_m_s': 0.025, 'accel_m_s2': 0.10},
-    'solver': {'max_iter': 150, 'eps_abs': 1.0e-4, 'eps_rel': 1.0e-4, 'rho': 0.1},
+    'blocks': [1, 1, 2, 2, 2, 4, 4, 4],
+    'solver': {'max_iter': 150, 'eps_abs': 1.0e-4, 'eps_rel': 1.0e-4, 'rho': 0.1,
+               'time_budget_ms': 6.0},
 }
+
+
+def make_blocks(spec, N):
+    """Validated block lengths (sum N). spec: list, or None / [] for no blocking."""
+    if not spec:
+        return [1] * N
+    b = [int(x) for x in spec]
+    if any(x < 1 for x in b) or sum(b) != N:
+        raise ValueError(f'mpc.blocks {b} must be positive and sum to the horizon {N}')
+    return b
+
+
 OCTAGON = np.array([[math.cos(a), math.sin(a)] for a in np.arange(8) * math.pi / 4])
 
 
@@ -54,6 +78,8 @@ def merged(cfg):
             out[k].update(v)
         else:
             out[k] = v
+    if 'blocks' not in (cfg or {}) and int(out['horizon']) != DEFAULTS['horizon']:
+        out['blocks'] = None             # the default blocks are for N = 20: other N unblocked
     return out
 
 
@@ -101,6 +127,7 @@ class SegmentMPC:
         self.Tbb = np.asarray(T_base_board, float)
         self.Tbb_inv = np.linalg.inv(self.Tbb)
         self.C = np.asarray(C, float)
+        self.M_board = self.Tbb_inv @ self.C                  # model base -> board
         self.h = np.asarray(hole_xy, float)
         self.r = float(r_corridor)
         self.r_eff = self.r * math.cos(math.pi / 8)
@@ -110,40 +137,89 @@ class SegmentMPC:
         self.z_pred = None
         self.R_ref = ur_kin.tool_down(np.zeros(3), tool_yaw)[:3, :3]
         self.R_bc = self.Tbb[:3, :3].T @ self.C[:3, :3]       # model base -> board rotation
-        self.solver = DenseADMM(rho=c['solver']['rho'], eps_abs=c['solver']['eps_abs'],
-                                eps_rel=c['solver']['eps_rel'],
-                                max_iter=c['solver']['max_iter'])
+        sv = c['solver']
+        budget = sv.get('time_budget_ms')
+        self.solver = DenseADMM(rho=sv['rho'], eps_abs=sv['eps_abs'], eps_rel=sv['eps_rel'],
+                                max_iter=sv['max_iter'],
+                                time_budget_s=float(budget) / 1e3 if budget else None)
         self._build_constant()
         self.U_prev = None
         self.y_prev = None
+        self.shift_next = True
         self.u_last = np.zeros(6)
         self.profile = None
 
     # ---- constant structure ----------------------------------------------------------------
     def _build_constant(self):
         N, dt = self.N, self.dt
+        self.blocks = make_blocks(self.cfg.get('blocks'), N)
+        nb = self.nb = len(self.blocks)
         Tq = np.zeros((N, N))
         Tv = np.zeros((N, N))
         for k in range(1, N + 1):
             for j in range(k):
                 Tq[k - 1, j] = dt * dt * (k - j - 0.5)
                 Tv[k - 1, j] = dt
-        self.Tq, self.Tv = Tq, Tv
-        self.Sv = np.kron(Tv, np.eye(6))
-        Dm = np.eye(N) - np.eye(N, k=-1)
-        self.D = np.kron(Dm, np.eye(6))
+        Bm = np.zeros((N, nb))                    # step input k <- block blk[k]
+        starts = np.concatenate([[0], np.cumsum(self.blocks)[:-1]]).astype(int)
+        ends = np.cumsum(self.blocks).astype(int)          # 1-based step of each block end
+        for j, (a, b) in enumerate(zip(starts, ends)):
+            Bm[a:b, j] = 1.0
+        self.starts, self.ends = starts, ends
+        Tqb, Tvb = Tq @ Bm, Tv @ Bm               # (N, nb): blocked input -> step k+1
+        self.Tqb, self.Tvb = Tqb, Tvb
+        self.Tqe, self.Tve = Tqb[ends - 1], Tvb[ends - 1]  # at the block ends (constraints)
         self.kvec = np.arange(1, N + 1) * dt
         w = self.cfg['weights']
-        wp = np.tile([w['pos_xy'], w['pos_xy'], w['pos_z']], N).astype(float)
-        wp[-3:] = [w['terminal_pos']] * 3
-        self.Wp = wp
-        self.Wr = np.full(3 * N, float(w['orient']))
-        wv = np.full(6 * N, float(w['qd']))
-        wv[-6:] = float(w['terminal_qd'])
-        self.Wv = wv
+        self.w = w
+        # cost blocks (nb x nb), to be Kronecker-multiplied with 6x6 Jacobian products
+        self.Mq = Tqb[:-1].T @ Tqb[:-1]
+        self.MqT = np.outer(Tqb[-1], Tqb[-1])
+        self.Mr = Tqb.T @ Tqb
+        I6 = np.eye(6)
+        Mv = Tvb[:-1].T @ Tvb[:-1] * float(w['qd']) + np.outer(Tvb[-1], Tvb[-1]) * float(
+            w['terminal_qd'])
+        Dm = np.eye(nb) - np.eye(nb, k=-1)
+        self.P_const = (np.kron(Mv, I6) + float(w['u']) * np.kron(np.diag(self.blocks), I6)
+                        + float(w['du']) * np.kron(Dm.T @ Dm, I6))
+        self.wv_vec = np.full(N, float(w['qd']))
+        self.wv_vec[-1] = float(w['terminal_qd'])
+        self.vlin = Tvb.T @ self.wv_vec           # (nb,): velocity cost linear term factor
+        self.W_pos = np.tile([w['pos_xy'], w['pos_xy'], w['pos_z']], (N, 1)).astype(float)
+        self.W_pos[-1] = float(w['terminal_pos'])
+        self.Wxy = np.diag([w['pos_xy'], w['pos_xy'], w['pos_z']]).astype(float)
+        self.Wt = np.eye(3) * float(w['terminal_pos'])
         lim = self.cfg['limits']
         self.qd_max = np.broadcast_to(np.asarray(lim['qd_max'], float), (6,)).copy()
         self.qdd_max = np.broadcast_to(np.asarray(lim['qdd_max'], float), (6,)).copy()
+        # constraint matrix layout (rows): corridor 8nb | floor nb | velocity 6nb | accel 6nb
+        # | slacks 2nb;  columns: U (6nb) | corridor slacks (nb) | floor slacks (nb)
+        nu, nv = 6 * nb, 8 * nb
+        self.nu, self.nv = nu, nv
+        m = 8 * nb + nb + 6 * nb + 6 * nb + 2 * nb
+        self.o = np.cumsum([0, 8 * nb, nb, 6 * nb, 6 * nb, 2 * nb])
+        A = np.zeros((m, nv))
+        o = self.o
+        for j in range(nb):
+            A[o[0] + 8 * j:o[0] + 8 * j + 8, nu + j] = -1e-3
+        A[o[1] + np.arange(nb), nu + nb + np.arange(nb)] = 1e-3
+        A[o[2]:o[3], :nu] = np.kron(self.Tve, I6)
+        A[o[3]:o[4], :nu] = np.eye(nu)
+        A[o[4]:o[5], nu:] = np.eye(2 * nb)
+        self.A0 = A
+        self.lo0 = np.concatenate([np.full(8 * nb, -INF), np.zeros(nb), np.zeros(6 * nb),
+                                   -np.tile(self.qdd_max, nb), np.zeros(2 * nb)])
+        self.hi0 = np.concatenate([np.zeros(8 * nb), np.full(nb, INF), np.zeros(6 * nb),
+                                   np.tile(self.qdd_max, nb), np.full(2 * nb, INF)])
+        self.vm = np.tile(self.qd_max, nb)
+        sl = self.cfg['slack']             # slack variables are in mm (keeps the QP well scaled)
+        self.P_slack = np.eye(2 * nb) * float(sl['quadratic_per_mm2'])
+        self.q_slack = np.full(2 * nb, float(sl['linear_per_mm']))
+        # warm-start shift: block j of the new problem starts one step later in time than
+        # block j of the previous one -> take the old block containing step starts[j] + 1
+        blk_of_step = np.repeat(np.arange(nb), self.blocks)
+        self.shift_u = blk_of_step[np.minimum(starts + 1, N - 1)]
+        self.shift_e = np.searchsorted(ends, np.minimum(ends + 1, N))   # old block-end index
 
     def set_reference(self, z0, z1, speed=None, accel=None):
         r = self.cfg['reference']
@@ -154,7 +230,7 @@ class SegmentMPC:
     # ---- kinematics in the board frame -----------------------------------------------------
     def tcp_board(self, q):
         """(p (3,), R (3x3)) of the fingertip in the board frame."""
-        T = self.Tbb_inv @ self.C @ ur_kin.fk(q, self.tip)
+        T = self.M_board @ ur_kin.fk(q, self.tip)
         return T[:3, 3], T[:3, :3]
 
     def lateral(self, p):
@@ -166,97 +242,83 @@ class SegmentMPC:
             return self.r
         return self.r + self.slope * (z - self.z_engage)
 
+    def prime(self, q):
+        """One solve at rest at the segment start, before any motion: the first real step
+        then starts warm (Session 2: the cold first solve was the slowest). Not shifted."""
+        self.step(0.0, q, np.zeros(6))
+        self.u_last = np.zeros(6)
+        self.shift_next = False
+
     # ---- one control step ------------------------------------------------------------------
     def step(self, t, q, qd):
         """Solve at time t (s since segment start) from (q, qd). Returns (u0, info)."""
         t0 = time.perf_counter()
-        N, dt = self.N, self.dt
+        N, dt, nb, nu = self.N, self.dt, self.nb, self.nu
         q, qd = np.asarray(q, float), np.asarray(qd, float)
-        p0, R0 = self.tcp_board(q)
-        J = ur_kin.jacobian(q, self.tip)
+        Tm, J = ur_kin.fk_jacobian(q, self.tip)
+        T = self.M_board @ Tm
+        p0, R0 = T[:3, 3], T[:3, :3]
         Jp = self.R_bc @ J[:3]
         Jw = self.R_bc @ J[3:]
         e0 = ur_kin.rot_log(self.R_ref @ R0.T)
-        # free response and input maps
-        G = np.kron(self.Tq, Jp)                      # (3N, 6N)
-        H = np.kron(self.Tq, Jw)
-        c = np.tile(p0, N) + np.kron(self.kvec, Jp @ qd)
-        d = np.tile(e0, N) - np.kron(self.kvec, Jw @ qd)
-        v_free = np.tile(qd, N)
+        w = self.w
+        # free response (no input) at steps 1..N
+        c = p0 + np.outer(self.kvec, Jp @ qd)                 # (N, 3)
+        d = e0 - np.outer(self.kvec, Jw @ qd)
         z_ref = np.array([self.profile(t + k * dt) for k in range(1, N + 1)])
-        p_ref = np.column_stack([np.full(N, self.h[0]), np.full(N, self.h[1]), z_ref]).ravel()
-        w = self.cfg['weights']
-        nu = 6 * N
-        nv = nu + 2 * N
-        P = np.zeros((nv, nv))
-        qv = np.zeros(nv)
-        GW = G.T * self.Wp
-        HW = H.T * self.Wr
-        SW = self.Sv.T * self.Wv
-        P[:nu, :nu] = (GW @ G + HW @ H + SW @ self.Sv + w['u'] * np.eye(nu)
-                       + w['du'] * (self.D.T @ self.D))
-        qv[:nu] = GW @ (c - p_ref) - HW @ d + SW @ v_free
-        qv[:6] -= w['du'] * self.u_last
-        sl = self.cfg['slack']             # slack variables are in mm (keeps the QP well scaled)
-        P[nu:, nu:] = np.eye(2 * N) * float(sl['quadratic_per_mm2'])
-        qv[nu:] = float(sl['linear_per_mm'])
-        # constraints
-        rows, lo, hi = [], [], []
-        Gxy = G.reshape(N, 3, nu)
-        cxy = c.reshape(N, 3)
-        A_cor = np.zeros((8 * N, nv))
-        b_cor = np.zeros(8 * N)
-        z_hat = self.z_pred if self.z_pred is not None else z_ref
-        sl_eff = self.slope * math.cos(math.pi / 8)
-        for k in range(N):
-            A_cor[8 * k:8 * k + 8, :nu] = OCTAGON @ Gxy[k, :2]
-            A_cor[8 * k:8 * k + 8, nu + k] = -1e-3
-            b_cor[8 * k:8 * k + 8] = self.r_eff - OCTAGON @ (cxy[k, :2] - self.h)
-            if self.z_engage is not None and z_hat[k] > self.z_engage + 0.002:
+        p_ref = np.column_stack([np.full(N, self.h[0]), np.full(N, self.h[1]), z_ref])
+        # cost: P = sum_k Tqb_k' Tqb_k (x) Jp' W_k Jp + ... (Kronecker structure)
+        P = np.zeros((self.nv, self.nv))
+        P[:nu, :nu] = (np.kron(self.Mq, Jp.T @ self.Wxy @ Jp)
+                       + np.kron(self.MqT, Jp.T @ self.Wt @ Jp)
+                       + float(w['orient']) * np.kron(self.Mr, Jw.T @ Jw) + self.P_const)
+        P[nu:, nu:] = self.P_slack
+        qv = np.empty(self.nv)
+        r_pos = self.W_pos * (c - p_ref)
+        qv[:nu] = ((self.Tqb.T @ r_pos) @ Jp - float(w['orient']) * (self.Tqb.T @ d) @ Jw
+                   + np.outer(self.vlin, qd)).ravel()
+        qv[:6] -= float(w['du']) * self.u_last
+        qv[nu:] = self.q_slack
+        # constraints at the block ends
+        A = self.A0.copy()
+        lo, hi = self.lo0.copy(), self.hi0.copy()
+        o = self.o
+        ce = c[self.ends - 1]                                  # (nb, 3)
+        A_cor = np.kron(self.Tqe, OCTAGON @ Jp[:2])            # (8nb, 6nb)
+        b_cor = (self.r_eff - (ce[:, :2] - self.h) @ OCTAGON.T).ravel()
+        if self.z_engage is not None:
+            z_hat = (self.z_pred if self.z_pred is not None else z_ref)[self.ends - 1]
+            act = (z_hat > self.z_engage + 0.002).astype(float)
+            if act.any():
                 # n.(p_xy - h) - slope (p_z - z_engage) <= r   (p_z = c_z + G_z U)
-                A_cor[8 * k:8 * k + 8, :nu] -= sl_eff * Gxy[k, 2]
-                b_cor[8 * k:8 * k + 8] += sl_eff * (cxy[k, 2] - self.z_engage)
-        rows.append(A_cor)
-        lo.append(np.full(8 * N, -INF))
-        hi.append(b_cor)
-        A_fl = np.zeros((N, nv))
-        A_fl[:, :nu] = Gxy[:, 2]
-        A_fl[np.arange(N), nu + N + np.arange(N)] = 1e-3
-        rows.append(A_fl)
-        lo.append(self.z_floor - cxy[:, 2])
-        hi.append(np.full(N, INF))
-        A_v = np.zeros((nu, nv))
-        A_v[:, :nu] = self.Sv
-        vm = np.tile(self.qd_max, N)
-        rows.append(A_v)
-        lo.append(-vm - v_free)
-        hi.append(vm - v_free)
-        A_u = np.zeros((nu, nv))
-        A_u[:, :nu] = np.eye(nu)
-        am = np.tile(self.qdd_max, N)
-        rows.append(A_u)
-        lo.append(-am)
-        hi.append(am)
-        A_s = np.zeros((2 * N, nv))
-        A_s[:, nu:] = np.eye(2 * N)
-        rows.append(A_s)
-        lo.append(np.zeros(2 * N))
-        hi.append(np.full(2 * N, INF))
-        A = np.vstack(rows)
-        lo, hi = np.concatenate(lo), np.concatenate(hi)
+                sl_eff = self.slope * math.cos(math.pi / 8)
+                A_cor -= np.repeat(np.kron(self.Tqe * act[:, None], Jp[2:3]), 8, axis=0) * sl_eff
+                b_cor += np.repeat(act * sl_eff * (ce[:, 2] - self.z_engage), 8)
+        A[o[0]:o[1], :nu] = A_cor
+        hi[o[0]:o[1]] = b_cor
+        A[o[1]:o[2], :nu] = np.kron(self.Tqe, Jp[2:3])
+        lo[o[1]:o[2]] = self.z_floor - ce[:, 2]
+        v_free = np.tile(qd, nb)
+        lo[o[2]:o[3]] = -self.vm - v_free
+        hi[o[2]:o[3]] = self.vm - v_free
         t_build = time.perf_counter() - t0
         warm = None
-        if self.U_prev is not None:     # shift the previous solution (primal and dual) one step
-            xw = np.concatenate([self.U_prev[6:nu], self.U_prev[nu - 6:nu],
-                                 self._shift(self.U_prev[nu:nu + N], 1),
-                                 self._shift(self.U_prev[nu + N:], 1)])
-            yp = self.y_prev
-            o = np.cumsum([0, 8 * N, N, nu, nu, 2 * N])
-            yw = np.concatenate([self._shift(yp[o[0]:o[1]], 8), self._shift(yp[o[1]:o[2]], 1),
-                                 self._shift(yp[o[2]:o[3]], 6), self._shift(yp[o[3]:o[4]], 6),
-                                 self._shift(yp[o[4]:o[4] + N], 1),
-                                 self._shift(yp[o[4] + N:o[5]], 1)])
-            warm = (xw, yw)
+        if self.U_prev is not None:
+            if self.shift_next:     # shift the previous solution (primal and dual) one step
+                Ub = self.U_prev[:nu].reshape(nb, 6)[self.shift_u].ravel()
+                sc = self.U_prev[nu:nu + nb][self.shift_e]
+                sf = self.U_prev[nu + nb:][self.shift_e]
+                yp = self.y_prev
+                se = self.shift_e
+                yw = np.concatenate([
+                    yp[o[0]:o[1]].reshape(nb, 8)[se].ravel(), yp[o[1]:o[2]][se],
+                    yp[o[2]:o[3]].reshape(nb, 6)[se].ravel(),
+                    yp[o[3]:o[4]].reshape(nb, 6)[self.shift_u].ravel(),
+                    yp[o[4]:o[4] + nb][se], yp[o[4] + nb:o[5]][se]])
+                warm = (np.concatenate([Ub, sc, sf]), yw)
+            else:
+                warm = (self.U_prev, self.y_prev)
+        self.shift_next = True
         res = self.solver.solve(P, qv, A, lo, hi, warm)
         x = res.x
         self.y_prev = res.y
@@ -265,13 +327,13 @@ class SegmentMPC:
         self.U_prev = x
         self.u_last = u0
         slack = x[nu:] * 1e-3
-        pred = (c + G @ U).reshape(N, 3)
+        pred = c + self.Tqb @ U.reshape(nb, 6) @ Jp.T          # (N, 3) predicted TCP
         self.z_pred = np.concatenate([pred[1:, 2], pred[-1:, 2]])
         info = {
             'solve_ms': (time.perf_counter() - t0) * 1e3, 'build_ms': t_build * 1e3,
             'iters': res.iters, 'converged': res.converged, 'r_prim': res.r_prim,
             'r_dual': res.r_dual, 'slack_max': float(max(slack.max(), 0.0)),
-            'slack_active': bool(slack.max() > 1e-5), 'p': p0, 'p_ref': p_ref[:3],
+            'slack_active': bool(slack.max() > 1e-5), 'p': p0, 'p_ref': p_ref[0],
             'z_ref_now': float(self.profile(t)), 'lateral': self.lateral(p0),
             'tilt_deg': float(np.degrees(np.arccos(np.clip(-R0[2, 2], -1, 1)))),
             'pred_lateral_max': float(np.max(np.hypot(pred[:, 0] - self.h[0],
@@ -279,11 +341,6 @@ class SegmentMPC:
             'pred_z_min': float(pred[:, 2].min()),
         }
         return u0, info
-
-    @staticmethod
-    def _shift(v, k):
-        """Drop the first block of k entries and repeat the last block."""
-        return np.concatenate([v[k:], v[len(v) - k:]]) if len(v) > k else v.copy()
 
     def done(self, t, q, qd, pos_tol=0.0008, vel_tol=0.01):
         """Reference finished and the TCP is at the goal, nearly at rest."""

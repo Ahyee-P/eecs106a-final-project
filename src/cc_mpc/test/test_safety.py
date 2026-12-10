@@ -54,3 +54,21 @@ def test_repeated_misses_and_failures_abort():
     bad = info(converged=False, r_prim=1.0)
     codes = [s.check(bad, 0.1, 0.002, 0.003, 0.005, False)[1] for _ in range(2)]
     assert codes == [0, S.SOLVER_FAILED]
+
+
+def test_isolated_misses_are_tolerated_repeated_ones_are_not():
+    s = S.Safety()                     # defaults: 6 in total, 2 in a row
+    pattern = [True, False, True, False, True, False, True, False, True, False, True]
+    codes = [s.check(info(), 0.1, 0.002, 0.003, 0.005, late)[1] for late in pattern]
+    assert codes == [0] * len(pattern)                     # 6 isolated misses: ok
+    assert s.check(info(), 0.1, 0.002, 0.003, 0.005, True)[1] == S.DEADLINE_MISSED   # 7th
+    s = S.Safety()
+    codes = [s.check(info(), 0.1, 0.002, 0.003, 0.005, True)[1] for _ in range(3)]
+    assert codes == [0, 0, S.DEADLINE_MISSED]              # 3 in a row
+
+
+def test_one_very_late_step_aborts():
+    s = S.Safety()
+    assert s.check(info(), 0.1, 0.002, 0.003, 0.005, True, lateness_periods=2.0)[0]
+    ok, code, why = s.check(info(), 0.1, 0.002, 0.003, 0.005, True, lateness_periods=3.5)
+    assert not ok and code == S.DEADLINE_MISSED and 'periods late' in why

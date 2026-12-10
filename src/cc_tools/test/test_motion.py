@@ -250,3 +250,16 @@ def test_plan_path_goes_over_when_the_direct_path_sags(board, T_board, poses):
     qc, _ = board_motion.hole_target(board, T_board, 0, 0.06, TIP, qa, ur_kin.fk(qa))
     pts, _ = board_motion.plan_path(qa, qc, T_board, TIP, {}, 0.12)
     assert pts is not None
+
+
+def test_fk_jacobian_matches_fk_and_jacobian():
+    import numpy as np
+
+    from cc_tools import ur_kin
+    rng = np.random.default_rng(3)
+    for _ in range(50):
+        q = rng.uniform(-3, 3, 6)
+        for tip in (0.0, 0.18):
+            T, J = ur_kin.fk_jacobian(q, tip)
+            assert np.allclose(T, ur_kin.fk(q, tip), atol=1e-12)
+            assert np.allclose(J, ur_kin.jacobian(q, tip), atol=1e-12)

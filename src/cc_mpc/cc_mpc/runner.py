@@ -21,7 +21,20 @@ counts as a deadline miss. Every exit (done, abort, cancel, exception) ramps the
 zero at the acceleration limit and ends by publishing zeros.
 The MPC state uses the COMMANDED velocity (smooth, what the plant tracks with ~10 ms lag)
 and the measured joint positions.
+
+While a segment runs, Python's garbage collector is paused (no collection pauses inside the
+50 Hz loop) and the GIL switch interval is raised to `gil_switch_interval_s` (20 ms), so the
+loop, the only CPU-bound thread in the node, is not forced to hand the GIL to the 500 Hz
+joint-state / TF callback threads in the middle of a solve; they run while it sleeps. Both are
+restored on exit.
+
+benchmark(): the same timing loop without moving the arm (no controller switch, zero
+velocities on a separate topic), to measure solve times and deadline misses on the lab PC with
+the whole stack running before trusting the MPC with the arm (`/cc/mpc_benchmark`).
 """
+
+import gc
+import sys
 
 import numpy as np
 
@@ -29,7 +42,29 @@ from cc_mpc import safety as S
 
 OK, NOT_AT_START, CANCELLED = 0, 1, 9
 NODE_DEFAULTS = {'stream_rate_hz': 250.0, 'start_tolerance_m': 0.003, 'done_pos_tol_m': 0.0008,
-                 'done_vel_tol_rad_s': 0.01, 'settle_s': 0.1}
+                 'done_vel_tol_rad_s': 0.01, 'settle_s': 0.1, 'gil_switch_interval_s': 0.02}
+
+
+class realtime_section:
+    """Context manager: GC paused, GIL switch interval raised (restored on exit)."""
+
+    def __init__(self, switch_interval_s=0.02):
+        self.si = switch_interval_s
+
+    def __enter__(self):
+        self.gc_was = gc.isenabled()
+        self.si_was = sys.getswitchinterval()
+        gc.collect()
+        gc.disable()
+        if self.si:
+            sys.setswitchinterval(float(self.si))
+        return self
+
+    def __exit__(self, *exc):
+        sys.setswitchinterval(self.si_was)
+        if self.gc_was:
+            gc.enable()
+        return False
 
 
 class SegmentRunner:
@@ -61,11 +96,12 @@ class SegmentRunner:
 
     def run(self):
         """Run the segment. Returns (code, message, log). Never leaves a non-zero command."""
-        try:
-            code, msg = self._loop()
-        except Exception as e:  # noqa: BLE001 - always stop, then report
-            code, msg = S.SOLVER_FAILED, f'exception in the MPC loop: {type(e).__name__}: {e}'
-        self._stop()
+        with realtime_section(self.c.get('gil_switch_interval_s')):
+            try:
+                code, msg = self._loop()
+            except Exception as e:  # noqa: BLE001 - always stop, then report
+                code, msg = S.SOLVER_FAILED, f'exception in the MPC loop: {type(e).__name__}: {e}'
+            self._stop()
         return code, msg, self.log
 
     # ------------------------------------------------------------------------------------
@@ -90,7 +126,8 @@ class SegmentRunner:
             if t >= next_ctrl - 1e-9:
                 u, info = mpc.step(t, q, self.v_cmd)
                 t_after = io.now() - t0
-                late = (t_after - next_ctrl) > saf.c['deadline_factor'] * dt
+                lateness = (t_after - next_ctrl) / dt
+                late = lateness > saf.c['deadline_factor']
                 if late:
                     self.log['deadline_misses'] += 1
                 self.log['solve_ms'].append(info['solve_ms'])
@@ -101,7 +138,7 @@ class SegmentRunner:
                 if info['slack_active']:
                     self.log['slack_active_steps'] += 1
                 ok, code, why = saf.check(info, t, age, mpc.allowed_radius(info['p'][2]),
-                                          mpc.z_floor, late)
+                                          mpc.z_floor, late, lateness)
                 if getattr(io, 'feedback', None):
                     io.feedback(info)
                 if not ok:
@@ -145,3 +182,61 @@ class SegmentRunner:
             self.v_cmd = np.zeros(6)
             io.publish(self.v_cmd)
             io.publish(self.v_cmd)
+
+
+def benchmark(mpc, io, duration_s=5.0, stream_rate_hz=250.0, deadline_factor=1.5,
+              switch_interval_s=0.02):
+    """Time the control loop without moving the arm. Returns a stats dict.
+
+    Same schedule as SegmentRunner: an MPC step every dt from the measured joints (velocity 0:
+    the arm is still) and io.publish(zeros) at stream_rate_hz in between, so the Python load is
+    the real one. io.publish must NOT reach the robot's controller (the node publishes on a
+    separate topic). Lateness is measured like the runner's deadline check.
+    """
+    period = 1.0 / float(stream_rate_hz)
+    dt = mpc.dt
+    solve, late, lat_max, gaps = [], 0, 0.0, []
+    zeros = np.zeros(6)
+    with realtime_section(switch_interval_s):
+        q, _ = io.state()
+        mpc.prime(q)
+        t0 = io.now()
+        next_ctrl, tick, last_pub = 0.0, t0, t0
+        while io.now() - t0 < duration_s:
+            t = io.now() - t0
+            if t >= next_ctrl - 1e-9:
+                q, _ = io.state()
+                _, info = mpc.step(t, q, zeros)
+                t_after = io.now() - t0
+                lateness = (t_after - next_ctrl) / dt
+                lat_max = max(lat_max, lateness)
+                late += lateness > deadline_factor
+                solve.append(info['solve_ms'])
+                next_ctrl = max(next_ctrl + dt, t_after)
+            now = io.now()
+            io.publish(zeros)
+            gaps.append(now - last_pub)
+            last_pub = now
+            tick = max(tick + period, now)
+            io.sleep_until(tick)
+    st = np.array(solve) if solve else np.zeros(1)
+    return {'steps': len(solve), 'solve_mean_ms': float(st.mean()),
+            'solve_p99_ms': float(np.percentile(st, 99)), 'solve_max_ms': float(st.max()),
+            'deadline_misses': int(late), 'max_lateness_periods': float(lat_max),
+            'stream_gap_max_ms': float(max(gaps[1:] or [0.0]) * 1e3),
+            'deadline_ms': deadline_factor * dt * 1e3}
+
+
+def benchmark_verdict(stats, safety_cfg=None):
+    """(ok, one-line summary) for a benchmark against the safety layer's deadline limits."""
+    c = dict(S.DEFAULTS)
+    c.update(safety_cfg or {})
+    # a segment is ~120 steps and may miss max_deadline_misses (6): ask for < 2 % here
+    ok = (stats['deadline_misses'] <= 0.02 * stats['steps']
+          and stats['max_lateness_periods'] <= c['max_lateness_periods'])
+    msg = (f"{'OK' if ok else 'TOO SLOW'}: {stats['steps']} steps, solve mean "
+           f"{stats['solve_mean_ms']:.1f} / p99 {stats['solve_p99_ms']:.1f} / max "
+           f"{stats['solve_max_ms']:.1f} ms (deadline {stats['deadline_ms']:.0f} ms), "
+           f"{stats['deadline_misses']} missed, worst {stats['max_lateness_periods']:.2f} "
+           f"periods late, longest stream gap {stats['stream_gap_max_ms']:.1f} ms")
+    return ok, msg

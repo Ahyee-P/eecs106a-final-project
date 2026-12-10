@@ -3,6 +3,10 @@
 mpc:
   dt: 0.02                      # control period (50 Hz); the velocity stream is interpolated at 250 Hz
   horizon: 20                   # steps (0.4 s)
+  # Move blocking: the input is held over blocks of steps (sum = horizon). 8 blocks instead of
+  # 20 free inputs: QP 64 variables / 184 rows instead of 160 / 460, ~1.2 ms per step instead
+  # of ~4.4 ms (laptop and lab PC, one BLAS thread), same tracking in mpc_sim. [] = unblocked.
+  blocks: [1, 1, 2, 2, 2, 4, 4, 4]
   weights:
     pos_xy: 4.0e+5              # lateral tracking of the hole axis (per m^2, per step)
     pos_z: 1.0e+5               # vertical tracking of the reference profile
@@ -29,6 +33,7 @@ mpc:
     eps_abs: 1.0e-4
     eps_rel: 1.0e-4
     rho: 0.1
+    time_budget_ms: 8.0         # wall-clock cap per solve (warm-started solves take < 1 ms)
 
 safety:                         # independent of the optimiser (cc_mpc/safety.py)
   qd_max: 0.6                   # clamp on every streamed command, rad/s
@@ -39,8 +44,10 @@ safety:                         # independent of the optimiser (cc_mpc/safety.py
   floor_tol_m: 0.001
   max_tilt_deg: 3.0
   max_tracking_m: 0.010
-  max_solver_failures: 3        # non-converged solves (residual > max_residual) in a row
-  max_deadline_misses: 3
+  max_solver_failures: 3        # non-converged solves (residual > max_residual) per segment
+  max_deadline_misses: 6        # late steps (> deadline_factor * dt) per segment (~120 steps)
+  max_consecutive_deadline_misses: 2   # ... in a row
+  max_lateness_periods: 3.0     # any one step more than 3 dt (60 ms) late -> abort at once
   max_residual: 1.0e-3
   max_duration_s: 8.0
 
@@ -53,3 +60,5 @@ node:
   done_pos_tol_m: 0.0008
   done_vel_tol_rad_s: 0.01
   log_dir: mpc                  # bags/mpc/: per-segment CSV logs for the evaluation plots
+  gil_switch_interval_s: 0.02   # Python GIL switch interval while a segment runs (default 5 ms)
+  benchmark_s: 5.0              # /cc/mpc_benchmark duration (no motion)

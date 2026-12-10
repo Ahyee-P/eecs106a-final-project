@@ -124,6 +124,7 @@ def run_mpc(S, start_offset=(0.0, 0.0), disturbance=None, cfg_over=None, t_max=6
     safety = Safety(S['mpc_cfg'].get('safety'))
     plant = Plant(q0)
     plant.dist = disturbance
+    m.prime(plant.measured())          # as the node does, before the controller switch
     dt = m.dt
     v_k, u_k, t_k = np.zeros(6), np.zeros(6), 0.0
     v_cmd = np.zeros(6)

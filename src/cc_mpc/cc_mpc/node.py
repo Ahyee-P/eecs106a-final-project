@@ -1,6 +1,7 @@
 """mpc_controller: the /cc/mpc_segment action server (constrained MPC on the precision segments).
 
     ros2 run cc_mpc mpc_controller
+    ros2 service call /cc/mpc_benchmark std_srvs/srv/Trigger {}   # timing check, NO motion
 
 Called by move_ball when motion.yaml `move_ball.controller.<SEGMENT>` is `mpc` (or a MoveBall
 goal asks for controller=2). For one goal:
@@ -10,12 +11,18 @@ goal asks for controller=2). For one goal:
   2. pre-motion checks (nothing has moved yet, move_ball may fall back to the baseline):
      pendant speed slider at 100 % (velocity commands are scaled by it), TCP on the hole axis
      at the start height (NOT_AT_START), board registered (NOT_REGISTERED);
+     then one warm-up solve at the start state (the first real step starts warm);
   3. switch scaled_joint_trajectory_controller -> forward_velocity_controller
      (CONTROLLER_SWITCH_FAILED if refused);
   4. run the loop (cc_mpc.runner: 50 Hz MPC, 250 Hz velocity ramp, safety layer);
   5. ALWAYS: zero velocity, switch back to scaled_joint_trajectory_controller;
   6. score the recorded segment with cc_tools.metrics (same scoring as the baseline) and
      write bags/mpc/<time>_<segment>_h<hole>.csv.
+
+/cc/mpc_benchmark (std_srvs/Trigger): runs the control loop's timing for node.benchmark_s
+seconds at the current arm pose WITHOUT moving it (no controller switch; zero commands go to
+/cc/mpc_benchmark_cmd, not to the robot) and reports solve times and deadline misses with the
+whole stack running. Run it before the first MPC move of a session.
 
 Config: src/cc_bringup/config/mpc.yaml (mpc / safety / node).
 """
@@ -152,6 +159,9 @@ class MpcNode(Node):
                      goal_callback=self._goal_cb, cancel_callback=lambda g: CancelResponse.ACCEPT,
                      callback_group=self.cb)
         self.create_service(Trigger, '/cc/mpc_stop', self._on_stop, callback_group=self.cb)
+        self.bench_pub = self.create_publisher(Float64MultiArray, '/cc/mpc_benchmark_cmd', 10)
+        self.create_service(Trigger, '/cc/mpc_benchmark', self._on_benchmark,
+                            callback_group=self.cb)
         self.log_dir = paths.data_dir('mpc')
         self.get_logger().info(
             f'mpc_controller ready: dt {self.mpc_cfg.get("dt", 0.02)} s, horizon '
@@ -239,6 +249,8 @@ class MpcNode(Node):
         ok, why = run.check_start(z0)
         if not ok:
             return self._result(gh, R.NOT_AT_START, why)
+        q_now, _ = io.state()
+        mpc.prime(q_now)                      # warm start before anything moves
         # ---- switch, run, switch back ------------------------------------------------------
         tout = float(self.node_cfg.get('switch_timeout_s', 2.0))
         try:
@@ -274,6 +286,70 @@ class MpcNode(Node):
             f'{m["solve_time_mean_ms"]:.1f}/{m["solve_time_max_ms"]:.1f} ms, '
             f'{m["deadline_misses"]} misses, {m["slack_active_steps"]} slack steps')
         return self._result(gh, code, msg, m)
+
+    # ------------------------------------------------------------------------------------
+    def _on_benchmark(self, req, res):
+        with self.lock:
+            if self.busy:
+                res.success, res.message = False, 'busy: an MPC segment is running'
+                return res
+            self.busy = True
+        try:
+            res.success, res.message = self._benchmark()
+        except Exception as e:  # noqa: BLE001
+            res.success, res.message = False, f'benchmark failed: {type(e).__name__}: {e}'
+        finally:
+            with self.lock:
+                self.busy = False
+        (self.get_logger().info if res.success else self.get_logger().warn)(
+            f'mpc_benchmark: {res.message}')
+        return res
+
+    def _benchmark(self):
+        """The real loop timing at the current pose, arm still: an MPC holding the TCP where
+        it is (same QP size as a segment), zero commands on /cc/mpc_benchmark_cmd."""
+        q, _, recv = self.js.latest()
+        if q is None or time.monotonic() - recv > 0.5:
+            return False, 'no fresh /joint_states'
+        try:
+            T_board, _ = board_pose.get(self, self.tfr, 'auto', 2.0)
+            z_engage, z_floor = self.z_engage, self.z_floor
+        except board_pose.BoardPoseError:
+            T_board, z_engage, z_floor = np.eye(4), None, None   # base frame stands in
+        T = np.linalg.inv(T_board) @ ur_kin.fk(q, self.tip)
+        p, R = T[:3, 3], T[:3, :3]
+        yaw = math.atan2(R[1, 0], R[0, 0])
+        if z_floor is None or p[2] < z_floor:
+            z_floor = p[2] - 0.05
+        mpc = SegmentMPC(self.mpc_cfg, self.tip, T_board, np.eye(4), p[:2], self.r_corridor,
+                         z_floor, yaw, z_engage=z_engage)
+        mpc.set_reference(p[2], p[2])
+        node = self
+
+        class BenchIO:
+            now = staticmethod(time.monotonic)
+
+            @staticmethod
+            def sleep_until(t):
+                d = t - time.monotonic()
+                if d > 0:
+                    time.sleep(d)
+
+            @staticmethod
+            def state():
+                qq, _, rr = node.js.latest()
+                return qq, time.monotonic() - rr
+
+            @staticmethod
+            def publish(v):
+                from std_msgs.msg import Float64MultiArray
+                node.bench_pub.publish(Float64MultiArray(data=[float(x) for x in v]))
+
+        stats = R.benchmark(mpc, BenchIO, float(self.node_cfg.get('benchmark_s', 5.0)),
+                            float(self.node_cfg.get('stream_rate_hz', 250.0)),
+                            float(self.safety_cfg.get('deadline_factor', 1.5)),
+                            self.node_cfg.get('gil_switch_interval_s', 0.02))
+        return R.benchmark_verdict(stats, self.safety_cfg)
 
     def _switch_back(self, tout):
         """Back to the trajectory controller (retried). Returns an error string or ''."""
