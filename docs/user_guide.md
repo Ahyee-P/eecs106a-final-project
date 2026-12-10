@@ -163,8 +163,9 @@ If the pendant slider is locked in remote control, set it with
 | `ros2 run cc_motion cc move 60 64 [--controller baseline\|mpc] [--verify]` | **yes** | One pick-and-place (MoveBall). Prints stages and per-segment metrics. Logged to `bags/moves/moves_<date>.jsonl`. |
 | `ros2 run cc_motion cc sequence src/cc_bringup/config/trials.yaml [--controller ...] [--repeat N]` | **yes** | Repeated trials (out-and-back pairs: the board ends as it started) |
 | `ros2 run cc_motion cc pose scan_full` / `cc scan` / `cc stop` | yes / no / stops | Named pose via move_ball; scan the board and print it; safety stop (cancels everything and clears the "holding" state) |
-| `ros2 run cc_game play [--no-perception] [--resume]` | **yes** | The game: robot (blue, near side) vs human (red, far side), per `game.yaml`. The robot scans after your move to see what changed; `--no-perception` = type moves as `from to`. `q` stops safely. Logged to `bags/games/`. |
+| `ros2 run cc_game play [--players N] [--robot-seats 1 ...] [--no-perception] [--resume]` | **yes** | The game. At start it asks for the **number of players (2, 3, 4 or 6)** and **which seats the robot plays** (default seat 1, blue, near the robot; the flags skip the prompts). Each seat plays the colour that starts in its star point; black only with 6 players. On a human turn, either move a ball by hand and press Enter (the robot scans and works out the move), or type `from to` and **the robot makes the move**. An **illegal move** is reported with the reason; then put the ball back and move again, type a legal `from to`, or type `force` to let it stand (logged as forced). Balls of colours nobody plays are fixed obstacles: the robot never lands on them, and scan flicker on them is ignored. `--no-perception`: type every move, then say whether the robot makes it. `q` stops safely. Logged to `bags/games/`. Rules and seating: [architecture §7b](architecture.md#7b-the-game-cc_game). |
 | `ros2 run cc_mpc mpc_controller` | via move_ball | The MPC action server (started by `game.launch.py`). Needs the speed slider at 100 %. Per-segment CSVs in `bags/mpc/`. Design and limits: [mpc_design.md](mpc_design.md). |
+| `ros2 service call /cc/mpc_benchmark std_srvs/srv/Trigger {}` | **no** | Times the MPC loop for 5 s at the current pose with the full stack running, without moving the arm (no controller switch). Prints `OK` or `TOO SLOW`, solve mean / p99 / max and missed deadlines. Run it before the first `--controller mpc` move of a session. |
 
 Which controller runs the precision segments (the last 6 cm above a hole) is set per segment
 in `motion.yaml` → `move_ball.controller` (`baseline` or `mpc`); `--controller` overrides it
@@ -239,11 +240,13 @@ git add src/cc_bringup/config && git commit -m "Session calibration results" && 
   (`gripper open`), then `cc stop` to clear the state.
 * **MPC: `NOT_AT_START` / speed scaling**: slider to 100 %; that segment already ran on the
   baseline. `enable_comms` sets the slider to 20 % every time T1 starts.
-* **MPC: `N missed deadlines`, or `solve` in the hundreds of ms in the T2 log**: the solve does
+* **MPC: `missed deadlines`, or `solve` in the hundreds of ms in the T2 log**: the solve does
   not fit in the 20 ms period. `game.launch.py` already gives `mpc_controller` one BLAS thread
   (without it: 531 ms on the lab PC). Check the budget offline with `ros2 run cc_mpc mpc_sim`
-  (single-threaded it should print ~4–5 ms). With the whole stack running it still took ~16 ms
-  in Session 2 and missed deadlines; see [session2_results.md](sessions/session2_results.md).
+  (single-threaded, the move-blocked QP should print ~1–1.6 ms mean, under 5 ms max), then
+  on the robot with `/cc/mpc_benchmark` (no motion). The unblocked QP took ~16 ms with the
+  whole stack running in Session 2 and missed deadlines; see
+  [mpc_design.md](mpc_design.md#making-it-fit-the-lab-pc-after-session-2).
 * **`gripper`: `TimeoutError` in `_cmd`**: the URCap server accepted the connection but does not
   answer. Use the pendant's Robotiq toolbar (Reset, Activate), or
   `ros2 service call /reset_gripper std_srvs/srv/Trigger {}`; then retry. Never force the jaws

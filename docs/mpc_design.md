@@ -38,17 +38,30 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
 * **Hard constraints:** |q̇| ≤ 0.5 rad/s and |q̈| ≤ 2 rad/s² on every joint.
 * **Soft constraints (slacks, in mm):**
   * **Corridor:** the fingertip's xy must stay within r = 3 mm of the hole axis. The circle
-    is approximated by an inscribed octagon (8 rows per step).
+    is approximated by an inscribed octagon (8 rows per constrained step).
   * **Funnel:** above z_engage (ball top + 10 mm = 32 mm), the allowed radius grows by
     0.3 mm per mm of height. This links lateral error to height: a displaced arm has to
     re-centre before it is allowed lower. A trajectory follower cannot express this.
   * **Floor:** the fingertip must stay above min_tip (5.6 mm).
   * Slacks keep the QP feasible after a disturbance has already pushed the arm outside.
     Every step where a slack is active is counted and reported.
-* **QP:** the condensed problem has 6N inputs plus 2N slacks. It is solved by our own dense
-  ADMM solver ([qp.py](../src/cc_mpc/cc_mpc/qp.py)), which uses OSQP's algorithm with:
-  * a Cholesky factorisation, row equilibration and adaptive ρ;
-  * primal and dual warm starts shifted from the previous solution.
+* **Move blocking** (since 2026-12-09, see [Making it fit](#making-it-fit-the-lab-pc-after-session-2)):
+  the input is held constant over blocks of steps, `blocks: [1, 1, 2, 2, 2, 4, 4, 4]` (fine
+  now, coarse at the end of the horizon; the horizon stays 20 steps / 0.4 s). The corridor,
+  funnel, floor and velocity constraints are imposed at the 8 block ends (steps 1, 2, 4, 6, 8,
+  12, 16, 20). For the velocity limit that is exact: with a piecewise-constant acceleration
+  the velocity is linear within a block, so its extremes are at block ends. For the corridor
+  the early, fine blocks are the ones that matter, since only u₀ is applied before the next
+  solve. `blocks: []` gives the original unblocked problem.
+* **QP:** the condensed problem has 6 × 8 = 48 inputs plus 2 × 8 slacks and 184 rows (was 120
+  + 40 variables and 460 rows unblocked). Its matrices are assembled from Kronecker products
+  of small constant matrices with the 3×6 Jacobians. It is solved by our own dense ADMM solver
+  ([qp.py](../src/cc_mpc/cc_mpc/qp.py)), which uses OSQP's algorithm with:
+  * row equilibration and adaptive ρ; the small reduced KKT matrix is inverted once per
+    factorisation, so an iteration is a few matrix-vector products;
+  * primal and dual warm starts shifted from the previous solution (one step, mapped onto
+    the blocks), and a warm-up solve at the start state before the arm moves;
+  * a wall-clock budget per solve (`solver.time_budget_ms`, 8 ms).
 
   The tests cross-check it against OSQP (relative error < 2e-3). We wrote our own because
   the lab container may not have OSQP, and the problem is small and dense.
@@ -63,7 +76,9 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
   * fingertip more than 1.5 mm outside the funnel or more than 1 mm below the floor;
   * tool tilt over 3°;
   * tracking error over 10 mm;
-  * more than 3 failed solves or more than 3 missed deadlines (a deadline is 1.5·dt);
+  * more than 3 failed solves;
+  * missed deadlines (a step is late when it ends more than 1.5·dt after it was due): 3 in
+    a row, more than 6 in one segment, or any single step more than 3·dt (60 ms) late;
   * segment time over 8 s.
 * **Every exit** (done, abort, cancel or exception) does the same three things:
   1. ramps the command to zero at the acceleration limit;
@@ -73,6 +88,14 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
 * **Before switching controllers**, the node checks two things: the TCP is within 3 mm of
   the segment start, and the pendant speed slider is at 100 %. Velocity commands are
   scaled by the slider, so at a lower setting the arm would not follow the plan.
+* **While a segment runs**, Python's garbage collector is paused and the GIL switch
+  interval is raised to 20 ms (`node.gil_switch_interval_s`), so the loop is not forced off
+  the GIL by the node's 500 Hz callback threads in the middle of a solve. This is a
+  precaution: offline it made no measurable difference (below).
+* **`/cc/mpc_benchmark`** (`std_srvs/Trigger`) runs the same timing loop for 5 s at the
+  current pose **without moving the arm**: no controller switch, zero commands on
+  `/cc/mpc_benchmark_cmd`. It reports solve mean / p99 / max, deadline misses and the worst
+  lateness, and says `OK` or `TOO SLOW`. Run it before the first MPC move of a session.
 * **Logs:** each segment writes `bags/mpc/<time>_<segment>_h<hole>.csv` (time, joints,
   commanded velocities). It is scored with `cc_tools.metrics`, the same scoring the
   baseline segments get.
@@ -88,15 +111,19 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
 | scenario | controller | max lateral (mm) | max lateral near the ball (mm) | funnel violations | final error (mm) | time (s) | solve mean / max (ms) |
 |---|---|---|---|---|---|---|---|
 | nominal | baseline | 0.46 | 0.46 | 0 | 0.46 | 2.37 | – |
-| nominal | MPC | 0.47 | 0.46 | 0 | 0.44 | 2.38 | 6.5 / 12.1 |
+| nominal | MPC | 0.46 | 0.46 | 0 | 0.44 | 2.38 | 1.1 / 2.7 |
 | start 2.5 mm off | baseline | 2.08 | 0.46 | 0 | 0.46 | 2.37 | – |
-| start 2.5 mm off | MPC | 2.08 | 0.46 | 0 | 0.44 | 2.38 | 5.1 / 8.3 |
+| start 2.5 mm off | MPC | 2.08 | 0.46 | 0 | 0.44 | 2.38 | 0.9 / 2.0 |
 | small bump | baseline | 0.46 | 0.46 | 0 | 0.46 | 2.37 | – |
-| small bump | MPC | 0.59 | 0.46 | 0 | 0.44 | 2.38 | 5.2 / 9.7 |
+| small bump | MPC | 0.59 | 0.46 | 0 | 0.44 | 2.38 | 1.0 / 2.5 |
 | large bump at 36 mm | baseline | 2.64 | 0.46 | 0 | 0.46 | 2.37 | – |
-| large bump at 36 mm | MPC | 3.01 | 1.05 | 0 | 0.44 | 2.38 | 6.8 / 17.3 |
+| large bump at 36 mm | MPC | 3.02 | 1.01 | 0 | 0.44 | 2.38 | 1.2 / 4.2 |
 | start 6 mm off | baseline | 5.81 | 0.46 | 0 | 0.46 | 2.37 | – |
-| start 6 mm off | MPC | 5.81 | 0.46 | 0 | 0.44 | 2.38 | 6.3 / 21.2 |
+| start 6 mm off | MPC | 5.81 | 0.46 | 0 | 0.44 | 2.38 | 1.6 / 3.6 |
+
+With the move-blocked QP (2026-12-09), one BLAS thread. The unblocked QP gave the same
+tracking (max lateral near the ball 1.05 mm instead of 1.01 on the large bump) at 5–7 / up to
+21 ms per step.
 
 ![MPC vs baseline](figures/mpc_vs_baseline_sim.png)
 ![solve times](figures/mpc_solve_times_sim.png)
@@ -121,10 +148,9 @@ instead (`mpc_fallback_before_motion`). An abort mid-motion fails the move.
   du = 1 is too sluggish and aborts on the large bump. The fix is to add the lag as a
   first-order state (q̇_actual) to the model. That is not done; it would need the real lag
   identified on the robot first (Session 1 measured ~10 ms from command to motion).
-* **Solve time:** about 5–7 ms on average on a laptop. Single steps reach 21 ms, over the
-  20 ms period, because of OS jitter. The deadline is 1.5·dt (30 ms) and 3 misses are
-  tolerated, so this is not an abort. On the lab PC, check `solve_time_max_ms` and
-  `deadline_misses` in the results.
+* **Solve time:** about 1–1.6 ms on average, 4.2 ms at most (blocked QP, one BLAS thread;
+  this laptop gives the same numbers as the lab PC did for the unblocked QP). See the next
+  section for why that matters.
 
 ## The planned robot comparison (not yet run)
 
@@ -159,8 +185,58 @@ equivalents). The remaining factor of ~4 between simulation and robot is CPU con
 the rest of the stack (camera, MoveIt, board_scan) and the node's own 500 Hz joint-state and
 250 Hz command threads under the Python GIL.
 
-Next steps, offline first: reduce the work per step (`solver.max_iter` 150 → ~60, horizon 20 →
-~12) or run at 25 Hz (`dt` 0.04, deadline 60 ms), re-check tracking and the corridor in
-`mpc_sim`, then measure the deadline on the lab PC with the full stack running before moving
-the arm. Logs: [session2_t2_log.md](sessions/session2_t2_log.md), `bags/mpc/20261209_*.csv`.
+The per-segment CSVs (`bags/mpc/20261209_*.csv`, in the session data zip) show the same
+thing from the stream side: the 250 Hz command stream (4 ms) had median gaps of 4–10 ms and
+gaps up to 33–46 ms, because the solve runs in the streaming thread.
+Logs: [session2_t2_log.md](sessions/session2_t2_log.md).
+
+## Making it fit the lab PC (after Session 2)
+
+Done offline on 2026-12-09 (branch `feature/multiplayer-legality-mpc`); **not yet run on the
+robot.** This laptop reproduces the lab PC's `mpc_sim` timing of the old code (4.5 / 7.6 ms
+vs 4.0–4.5 / 7–10 ms single-threaded), so it serves as a proxy.
+
+**Where the time went.** ADMM needed only ~20 iterations per step on average. The cost was
+the fixed overhead of the numpy and scipy calls in each iteration (~30 µs, mostly argument
+checks in `cho_solve`), the dense rebuild of a 160×160 cost and a 460×160 constraint matrix
+every step, and ~0.8 ms of kinematics. Under load, every one of those Python-level calls has
+to win the GIL from the node's callback threads.
+
+**What changed:**
+
+| change | effect |
+|---|---|
+| move blocking, 8 blocks (QP 64 × 184 instead of 160 × 460) | the main reduction; same tracking in all five scenarios. 6 blocks `[2,2,4,4,4,4]` was rejected: 12 funnel violations on the large bump |
+| Kronecker-structured assembly | no dense rebuild; `blocks: [1]*20` reproduces the old controller to 1.5e-10 rad/s² over a closed-loop descent |
+| explicit KKT inverse, leaner iteration, time budget | per-iteration overhead roughly halved; a solve cannot run away |
+| `ur_kin.fk_jacobian` (one pass) | 0.10 ms instead of 0.74 ms |
+| warm-up solve before the controller switch | the first, cold solve was the slowest one in every robot attempt |
+| deadline policy | isolated late steps no longer add up to an abort; repeated or long ones still abort |
+| GC paused, GIL switch interval 20 ms during a segment | precaution; no measurable effect offline |
+
+**Step time (build + solve), mean / max:**
+
+| set-up | old QP | new QP |
+|---|---|---|
+| `mpc_sim`, 5 scenarios, one BLAS thread | 4.4 / 16.7 ms | 1.2 / 5.7 ms |
+| closed loop at 50 Hz with two Python threads doing 150 µs of work at 500 Hz (like the node's joint-state and TF callbacks), two runs | 6.8–8.2 / 15–25 ms | 2.2–3.4 / 6.4–7.6 ms |
+| robot, Session 2 | 15.7 / 32.2 ms | not measured yet |
+
+If the robot keeps the same ~3.5× slow-down relative to `mpc_sim`, the new step comes to
+about 4 / 20 ms, inside the 30 ms deadline. That is an extrapolation, and the benchmark below
+is there to check it.
+
+**On the robot, in order:**
+
+1. `ros2 launch cc_bringup game.launch.py` as usual (it already sets one BLAS thread).
+2. `ros2 service call /cc/mpc_benchmark std_srvs/srv/Trigger {}` with the arm parked over the
+   board: no motion. Expect `OK`, with a max solve well under 30 ms and no step 3 periods
+   late. Repeat it once while a `cc scan` runs, to see the worst case.
+3. Only then `cc move 64 60 --controller mpc` with the slider at 100 %. Watch the
+   `solve x/y ms, n misses` line in T2.
+4. If the benchmark says `TOO SLOW`, do not run the MPC on the arm. 25 Hz (`dt: 0.04`,
+   `horizon: 10`, `blocks: [1, 1, 2, 2, 4]`, 60 ms deadline) was checked in `mpc_sim`: it is
+   faster still (0.8 ms mean) and fine in four scenarios, but on the large bump it leaves the
+   funnel at 32 steps (1.2 mm near the ball), so it would need retuning first. The next
+   option is moving the loop into its own process (no shared GIL).
 

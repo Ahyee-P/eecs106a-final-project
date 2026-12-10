@@ -20,6 +20,20 @@ EECS/ME C106A/206A, UC Berkeley, Fall 2026.
 
 Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results.md).
 
+### After Session 2 (offline, branch `feature/multiplayer-legality-mpc`, not yet run on the robot)
+
+* **Multiplayer:** `play` asks for 2, 3, 4 or 6 players and the robot's seats; black is used
+  only with 6. Balls of colours nobody plays are fixed obstacles, and scan changes on them
+  are ignored. Human moves are made by hand (scanned) or typed `from to` (the robot makes
+  them). See [architecture §7b](docs/architecture.md#7b-the-game-cc_game).
+* **Legality check:** an illegal human move is reported. The human puts it right, types a
+  legal move, or types `force` to let it stand (logged).
+* **MPC within the CPU budget:** a move-blocked QP plus a leaner solver brings the step from
+  4.4 / 16.7 ms to 1.2 / 5.7 ms (mean / max) in `mpc_sim`, with the same tracking. Under
+  simulated callback load it drops from 7–8 / 15–25 to 2–3 / 6–8 ms. `/cc/mpc_benchmark`
+  checks the deadline on the robot without moving it. Details:
+  [mpc_design.md](docs/mpc_design.md#making-it-fit-the-lab-pc-after-session-2).
+
 ### Decisions worth knowing
 
 * **Every move re-registers the board** (`motion.yaml` → `move_ball.reregister_each_move`), so
@@ -39,14 +53,14 @@ Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results
 
 ### Open items
 
-1. **MPC within the CPU budget**, offline first: `solver.max_iter` 150 → ~60, horizon 20 → ~12,
-   or a 25 Hz loop (`dt` 0.04). Check tracking and the corridor in `mpc_sim`, then the deadline
-   on the lab PC with the full stack running, then the robot comparison (session 2 checklist,
-   step M, slider at 100 %).
+1. **MPC on the robot.** The offline part is done (see above). Still to do: run
+   `/cc/mpc_benchmark` on the lab PC with the full stack (expect `OK`), then the robot
+   comparison (session 2 checklist, step M, slider at 100 %).
 2. The **second UR7e** (used 2026-12-08 evening) measured holes 0 ↔ 120 at 625 mm (real 647)
    with its calibration check passing. Ask the lab staff before running moves on it.
 3. `gripper.yaml`: confirm the jaw direction (checklist A4b) and remove `jaw_axis_in_tool0_deg`
    from `unverified`. The game ran at 0° with no finger collisions.
+4. **Multiplayer and the legality check on the robot:** tested in simulation only.
 
 ### Tried, didn't work
 
@@ -78,7 +92,8 @@ ros2 launch cc_bringup game.launch.py
   board_scan        /cc/scan_board                        per-hole empty / colour
   move_ball         /cc/move_ball, /cc/go_to_named_pose   pick-and-place, board-relative
   mpc_controller    /cc/mpc_segment                       precision segments (optional)
-ros2 run cc_game play                                     the game (human vs robot)
+ros2 run cc_game play                                     the game (asks: 2/3/4/6 players)
+ros2 service call /cc/mpc_benchmark std_srvs/srv/Trigger {} MPC timing check, no motion
 ros2 run cc_motion cc move 60 64                          one move, for testing
 python3 tools/export_session_data.py                      zip of bags/ results (no raw bags)
 ```
