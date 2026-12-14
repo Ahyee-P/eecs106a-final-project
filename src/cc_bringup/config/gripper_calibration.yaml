@@ -1,2 +1,2 @@
 # Hand-E position register <-> fingertip gap. Written by `ros2 run cc_tools gripper calibrate`.
-{reg_open: 3, reg_closed: 134, width_open_m: 0.052, width_closed_m: 0.025, captured: '20261208_123055'}
+{reg_open: 3, reg_closed: 249, width_open_m: 0.05, width_closed_m: 0.0, captured: '20261213_153303'}

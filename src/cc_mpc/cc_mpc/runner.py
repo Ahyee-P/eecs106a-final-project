@@ -12,7 +12,7 @@ io must provide:
     fault()          optional: None, or (code, message) to abort (e.g. speed scaling dropped)
     feedback(info)   optional, called after every MPC update
 
-Timing: the MPC is solved every dt (50 Hz). Between solves the command is the ramp
+Timing: the MPC is solved every dt (mpc.yaml; 33 Hz). Between solves the command is the ramp
 v_k + (t - t_k) u_k (u = joint acceleration from the MPC), published at stream_rate_hz
 (250 Hz), always through Safety.clamp. The solve runs in the same thread: while it runs
 (~5 ms) the velocity controller holds the last command, which is the ramp value from <= 1

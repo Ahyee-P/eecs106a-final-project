@@ -1,6 +1,12 @@
 import os
 import sys
 
+# One BLAS thread, as game.launch.py gives mpc_controller. The QP is small and dense:
+# multi-threaded BLAS makes it ~20x slower on a many-core machine (176 ms vs 8 ms on the
+# lab PC) and fails the solve-time checks. Must be set before numpy is imported.
+for var in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(var, '1')
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.abspath(os.path.join(HERE, '..', '..'))
 

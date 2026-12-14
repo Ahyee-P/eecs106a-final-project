@@ -17,6 +17,8 @@ margins:
 
 heights:
   mpc_handoff_tip_height_m: 0.060       # transit ends / precision segment (MPC or baseline) starts here
+                                        # (40 mm ping pong balls, Session 3: grasp tip 0.012, handoff and
+                                        #  go_to_pose hover 0.075)
   safe_transit_tip_height_m: 0.120      # gross transit height between holes
 
 # `ros2 run cc_tools go_to_pose`: joint-space moves to board-relative named poses / hole hovers.

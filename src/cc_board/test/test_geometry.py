@@ -83,3 +83,12 @@ def test_wrap_deg():
     assert g.wrap_deg(-90) == 270
     assert g.wrap_deg(360) == 0
     assert g.wrap_deg(725) == 5
+
+
+def test_finger_clearance_with_other_neighbours():
+    # 40 mm ball, 46.7 mm pitch: neighbours of the same size overlap the open fingers,
+    # 25.4 mm neighbours leave room, empty neighbours (radius 0) never limit the corridor
+    args = (0.0467, 0.020, 0.021, 0.008, 0.004, 0.0)
+    assert g.finger_neighbour_clearance(*args) < 0
+    assert g.finger_neighbour_clearance(*args, neighbour_radius=0.0127) > 0
+    assert math.isinf(g.finger_neighbour_clearance(*args, neighbour_radius=0.0))

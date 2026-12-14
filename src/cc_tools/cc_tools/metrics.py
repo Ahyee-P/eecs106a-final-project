@@ -59,7 +59,8 @@ def segment_metrics(ts, qs, T_base_board, hole_xy, tip, r_corridor, goal_tip_z, 
     ts = np.asarray(ts, float)
     qs = np.asarray(qs, float)
     m = {'segment': segment, 'controller': controller, 'hole_id': int(hole_id),
-         'duration_s': 0.0, 'max_lateral_deviation_m': 0.0, 'corridor_violations': 0,
+         'duration_s': 0.0, 'max_lateral_deviation_m': 0.0, 'max_lateral_below_engage_m': 0.0,
+         'corridor_violations': 0,
          'min_tip_height_m': float('nan'), 'final_position_error_m': float('nan'),
          'peak_tcp_accel_mps2': 0.0, 'peak_tcp_jerk_mps3': 0.0, 'solver_calls': 0,
          'solve_time_mean_ms': 0.0, 'solve_time_max_ms': 0.0, 'deadline_misses': 0,

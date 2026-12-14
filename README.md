@@ -8,17 +8,22 @@ above a hole); the baseline trajectory controller is the one used on the robot.
 
 EECS/ME C106A/206A, UC Berkeley, Fall 2026.
 
-## Status (2026-12-09, after the last lab session)
+## Status (2026-12-13, after Session 3)
 
 * **A full game was played on the robot:** 88 turns, all 44 robot moves succeeded on the first
   attempt (16 of them multi-hop jumps), every human move was read by the camera.
 * **Baseline pick-and-place is reliable:** 47 / 47 moves on 2026-12-09, 16 / 16 trial moves on
   2026-12-08; precision-segment tracking 0.11–0.22 mm max lateral, about 42 s per move.
-* **The MPC never completed a segment on the robot.** In simulation it solves in 4–7 ms; on the
-  lab PC with the whole stack running it took ~16 ms mean / 32 ms max against a 20 ms period,
-  and the safety layer aborted it (safely) every time. Details: [docs/mpc_design.md](docs/mpc_design.md#robot-results-session-2-2026-12-09).
+* **The MPC runs on the robot (2026-12-13):** after an offline retune (`dt` 0.03 s, horizon
+  13; Session 2's 20 ms period missed its deadlines), 40 / 40 MPC segments completed with no
+  aborts, 12.3 ms mean solves. Against the baseline: no corridor violations for either, the same
+  durations, about 7–15× lower peak jerk. Placement accuracy is not compared yet: the two
+  controllers' hole axes differ by 2–3 mm (different model-correction poses), which also made
+  20 of 60 MPC segments fall back to the baseline. Tested with 40 mm ping pong balls.
+  Details: [docs/mpc_design.md](docs/mpc_design.md#robot-results-session-3-2026-12-13).
 
-Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results.md).
+Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results.md) (game,
+baseline) and [docs/sessions/session3_results.md](docs/sessions/session3_results.md) (MPC).
 
 ### Decisions worth knowing
 
@@ -39,10 +44,11 @@ Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results
 
 ### Open items
 
-1. **MPC within the CPU budget**, offline first: `solver.max_iter` 150 → ~60, horizon 20 → ~12,
-   or a 25 Hz loop (`dt` 0.04). Check tracking and the corridor in `mpc_sim`, then the deadline
-   on the lab PC with the full stack running, then the robot comparison (session 2 checklist,
-   step M, slider at 100 %).
+1. **MPC vs baseline accuracy:** `move_ball` and `mpc_controller` correct the kinematic model
+   with tool0 poses taken at different places, so their hole axes differ by 2–3 mm (once 5–8 mm).
+   Refresh the correction above each hole in `move_ball` and replan the vertical segment, then
+   rerun the trials; this also removes the MPC's start-check fallbacks. Details:
+   [session3_results.md](docs/sessions/session3_results.md#problems-and-open-items).
 2. The **second UR7e** (used 2026-12-08 evening) measured holes 0 ↔ 120 at 625 mm (real 647)
    with its calibration check passing. Ask the lab staff before running moves on it.
 3. `gripper.yaml`: confirm the jaw direction (checklist A4b) and remove `jaw_axis_in_tool0_deg`
@@ -50,8 +56,8 @@ Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results
 
 ### Tried, didn't work
 
-* **MPC on the robot:** one BLAS thread and RViz off still left ~16 ms mean solves and 4 missed
-  30 ms deadlines per segment.
+* **MPC at 50 Hz on the robot (Session 2):** one BLAS thread and RViz off still left ~16 ms mean
+  solves and 4 missed 30 ms deadlines per segment. Fixed by the 33 Hz retune (Session 3).
 * **Hand-eye 2026-12-09:** inconsistent samples (the board or tag likely moved during capture).
 * **Touch correction on an unclamped board:** the same holes moved 5–6 mm between runs. A
   3-hole fit on holes 60 / 64 / 56 (one line) looked like 0.47 mm and was 5–9 mm off elsewhere.

@@ -26,6 +26,9 @@ insert:                                 # 3D-printed conical divot, press fit, p
 
 ball:
   diameter_in: 1.0                      # solid glass
+  # neighbour_diameter_in: 0            # ball assumed in the 6 holes around a moved ball (default:
+                                        #   diameter_in); 0 = kept empty. Needed for 40 mm ping pong
+                                        #   balls (1.5748): docs/sessions/session3_results.md has the set-up
   colors: [black, red, yellow, green, blue, white]
   count_per_color: 10
 

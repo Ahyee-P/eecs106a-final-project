@@ -7,21 +7,36 @@
 Plant (both controllers): joint velocity loop = first-order lag (tau 12 ms) + 2 ms delay,
 matching Session 1's ~10 ms command-to-motion latency; joint-position noise 2e-5 rad; the
 "real" arm is the kinematic model times a correction the controller does not know exactly
-(0.4 mm residual). The MPC streams a velocity ramp v_k + (t - t_k) u_k between its 50 Hz
-updates, through the safety clamp. The baseline follows the same dense Cartesian waypoints
+(0.4 mm residual). The MPC streams a velocity ramp v_k + (t - t_k) u_k between its updates
+(every dt), through the safety clamp. The baseline follows the same dense Cartesian waypoints
 cc_motion sends to the joint trajectory controller (cubic Hermite interpolation, velocity
 feed-forward + position feedback).
 
 Scenarios: nominal descent; start 2.5 mm / 6 mm off the axis; a small 0.15 s joint-velocity
-disturbance mid-descent and a large one near the ball tops. The corridor metric uses the same
-funnel as the MPC (cc_tools.metrics.corridor_radius): wide up high, r_corridor near the balls.
-Writes plots and a summary table.
+disturbance mid-descent and a large one near the ball tops; and two pushes below z_engage,
+where the corridor is r_corridor: one that leaves the corridor but stays inside the safety
+tolerance (no abort expected) and one past it (the MPC must abort; the run ends at the abort,
+the ramp to zero is not simulated). The baseline has no abort and carries on. The corridor
+metric uses the same funnel as the MPC (cc_tools.metrics.corridor_radius): wide up high,
+r_corridor near the balls. Writes plots and a summary table.
+
+Solve latency (--load F): by default a solve takes no simulated time. With --load F, each
+step blocks the loop for F x its measured solve time, as in runner.py (one thread: the last
+command is held while solving, then the ramp restarts), and deadline misses (finished more
+than deadline_factor x dt after the scheduled time) count towards the safety abort. Session 2
+measured about 4x the offline solve time on the lab PC with the full stack running, so
+--load 4 is the robot check. --set key.sub=value overrides mpc.yaml's mpc: block for tuning.
 """
 
 import argparse
 import math
 import os
 import sys
+
+# One BLAS thread, as game.launch.py gives mpc_controller (multi-threaded BLAS is ~20x
+# slower for this small dense QP on a many-core PC). Only takes effect before numpy loads.
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
 
 import numpy as np
 
@@ -110,9 +125,10 @@ def true_C(S, err_m=0.0004):
     return tf.make_T(None, [err_m, -err_m * 0.5, 0.0]) @ S['C']
 
 
-def run_mpc(S, start_offset=(0.0, 0.0), disturbance=None, cfg_over=None, t_max=6.0):
-    cfg = dict(S['mpc_cfg'].get('mpc') or {})
-    cfg.update(cfg_over or {})
+def run_mpc(S, start_offset=(0.0, 0.0), disturbance=None, cfg_over=None, t_max=6.0, load=0.0):
+    """load: 0 = solves take no simulated time; F > 0 = each solve blocks the loop for
+    F x its measured time (runner.py's single thread), with deadline misses counted."""
+    cfg = _deep_merge(S['mpc_cfg'].get('mpc') or {}, cfg_over or {})
     pl = S['planner']
     Ct = true_C(S)
     q0 = S['q0']
@@ -127,25 +143,39 @@ def run_mpc(S, start_offset=(0.0, 0.0), disturbance=None, cfg_over=None, t_max=6
     dt = m.dt
     v_k, u_k, t_k = np.zeros(6), np.zeros(6), 0.0
     v_cmd = np.zeros(6)
-    log = {'t': [], 'q': [], 'solve_ms': [], 'iters': [], 'slack': [], 'v_cmd': []}
+    log = {'t': [], 'q': [], 'solve_ms': [], 'iters': [], 'slack': [], 'v_cmd': [],
+           'deadline_misses': 0}
     t, next_ctrl, aborted = 0.0, 0.0, None
+    pending = None              # (t_ready, v_k, u_k, t_k): a solve still "running"
+    t_last_pub = 0.0
+    deadline = safety.c['deadline_factor'] * dt
     while t < t_max:
-        if t >= next_ctrl - 1e-9:
+        if pending is None and t >= next_ctrl - 1e-9:
             qm = plant.measured()
             u, info = m.step(t, qm, v_cmd)
+            t_after = t + load * info['solve_ms'] * 1e-3
+            late = load > 0 and (t_after - next_ctrl) > deadline
+            log['deadline_misses'] += int(late)
             ok, code, why = safety.check(info, t, 0.002, m.allowed_radius(info['p'][2]),
-                                         pl.z['min'], False)
-            log['solve_ms'].append(info['solve_ms'])
+                                         pl.z['min'], late)
+            log['solve_ms'].append(info['solve_ms'] * (load or 1.0))
             log['iters'].append(info['iters'])
             log['slack'].append(info['slack_active'])
             if not ok:
                 aborted = (code, why)
                 break
-            v_k, u_k, t_k = v_cmd.copy(), u, t
+            pending = (t_after, v_cmd.copy(), u, t)
             next_ctrl += dt
+            if next_ctrl < t_after:          # fell behind: resynchronise (runner.py)
+                next_ctrl = t_after
             if m.done(t, qm, v_cmd):
                 break
-        v_cmd = safety.clamp(v_k + (t - t_k + SIM_DT) * u_k, v_cmd, SIM_DT)
+        if pending is not None and t >= pending[0] - 1e-9:
+            _, v_k, u_k, t_k = pending
+            pending = None
+        if pending is None:                  # not blocked in a solve: stream the ramp
+            v_cmd = safety.clamp(v_k + (t - t_k + SIM_DT) * u_k, v_cmd, t + SIM_DT - t_last_pub)
+            t_last_pub = t + SIM_DT
         plant.step(v_cmd, t)
         t += SIM_DT
         log['t'].append(t)
@@ -197,6 +227,7 @@ def _finish(S, log, Ct, name, aborted):
     m = metrics.segment_metrics(ts, qs, S['T_board'], S['board'].hole_xy(S['hole']), pl.tip,
                                 pl.r_corridor, S['z1'], Ct, S['seg'], name, S['hole'],
                                 {'solve_times_ms': log['solve_ms'],
+                                 'deadline_misses': log.get('deadline_misses', 0),
                                  'slack_active_steps': int(np.sum(log['slack']))},
                                 z_engage=S['z_engage'], funnel_slope=S['funnel_slope'])
     m['aborted'] = aborted
@@ -207,19 +238,50 @@ def _finish(S, log, Ct, name, aborted):
     return m
 
 
+PUSH_T0 = 1.60                                   # s: fingertips ~10 mm below z_engage
+PUSH_SMALL = np.array([0.15, 0, 0, 0, 0, 0])     # rad/s on the base joint for 0.1 s: ~4 mm
+PUSH_LARGE = np.array([0.20, 0, 0, 0, 0, 0])     # ~5 mm: past corridor + corridor_tol_m
+
 SCENARIOS = {
     'nominal': {},
     'start_offset_2.5mm': {'start_offset': (0.0025 / math.sqrt(2), 0.0025 / math.sqrt(2))},
     'bump_mid_descent': {'disturbance': (0.8, 0.95, np.array([0.03, 0, 0, 0, 0, 0]))},
     'big_bump_near_ball': {'disturbance': (1.0, 1.15, np.array([0.12, 0, 0, 0, 0, 0]))},
     'start_offset_6mm': {'start_offset': (0.006, 0.0)},
+    # below z_engage (fingers among the balls), where the corridor is r_corridor
+    'push_into_corridor': {'disturbance': (PUSH_T0, PUSH_T0 + 0.10, PUSH_SMALL)},
+    'push_past_abort': {'disturbance': (PUSH_T0, PUSH_T0 + 0.10, PUSH_LARGE)},
 }
 
 
-def run_all(S):
+def _deep_merge(a, b):
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in a.items()}
+    for k, v in b.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def parse_sets(items):
+    """['solver.max_iter=60', 'dt=0.04'] -> nested dict of numbers."""
+    over = {}
+    for it in items or []:
+        key, val = it.split('=', 1)
+        d = over
+        parts = key.split('.')
+        for p in parts[:-1]:
+            d = d.setdefault(p, {})
+        d[parts[-1]] = int(val) if val.lstrip('-').isdigit() else float(val)
+    return over
+
+
+def run_all(S, cfg_over=None, load=0.0):
     out = {}
     for name, kw in SCENARIOS.items():
-        out[name] = {'mpc': run_mpc(S, **kw), 'baseline': run_baseline(S, **kw)}
+        out[name] = {'mpc': run_mpc(S, cfg_over=cfg_over, load=load, **kw),
+                     'baseline': run_baseline(S, **kw)}
     return out
 
 
@@ -275,8 +337,8 @@ def plots(res, S, out_dir):
 def table(res):
     lines = ['| scenario | controller | max lateral (mm) | max lateral near the ball (mm) | '
              'corridor violations | final error (mm) | time (s) | peak accel (m/s^2) | '
-             'solve mean / max (ms) | slack steps |',
-             '|---|---|---|---|---|---|---|---|---|---|']
+             'solve mean / max (ms) | deadline misses | slack steps |',
+             '|---|---|---|---|---|---|---|---|---|---|---|']
     for name, rr in res.items():
         for ctrl in ('baseline', 'mpc'):
             m = rr[ctrl]
@@ -288,7 +350,10 @@ def table(res):
                 f"{m['max_lateral_below_engage_m'] * 1e3:.2f} | {m['corridor_violations']} | "
                 f"{m['final_position_error_m'] * 1e3:.2f} | "
                 f"{m['duration_s']:.2f} | {m['peak_tcp_accel_mps2']:.2f} | {solve} | "
+                f"{m['deadline_misses'] if ctrl == 'mpc' else '-'} | "
                 f"{m['slack_active_steps'] if ctrl == 'mpc' else '-'} |")
+            if m['aborted']:
+                lines.append(f"|  | abort reason: {m['aborted'][1]} |  |  |  |  |  |  |  |  |  |")
     return '\n'.join(lines)
 
 
@@ -298,11 +363,18 @@ def main(argv=None):
     ap.add_argument('--hole', type=int, default=60)
     ap.add_argument('--segment', default='DESCEND_TO_GRASP')
     ap.add_argument('--out', default=None, help='plot directory (default docs/figures)')
+    ap.add_argument('--no-plots', action='store_true', help='table only (no matplotlib needed)')
+    ap.add_argument('--load', type=float, default=0.0,
+                    help='solve-time multiplier with latency modelled (0 = instant; 4 = robot)')
+    ap.add_argument('--set', action='append', default=[], metavar='KEY=VALUE',
+                    help='override mpc.yaml mpc: entries, e.g. --set solver.max_iter=60')
     args = ap.parse_args(argv)
     from cc_tools import paths
     S = setup(args.hole, args.segment)
-    res = run_all(S)
+    res = run_all(S, parse_sets(args.set), args.load)
     print(table(res))
+    if args.no_plots:
+        return 0
     out = args.out or os.path.join(paths.repo_root(), 'docs', 'figures')
     for f in plots(res, S, out):
         print('wrote', f)

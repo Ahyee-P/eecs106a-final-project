@@ -20,6 +20,7 @@ states:
                                         #   With no ball they close to 18 mm, not fully shut.
   speed: 0.5                            # 0..1 of the Hand-E range (20..150 mm/s)
   force: 0.1                            # 0..1 of the Hand-E range (20..185 N): ~37 N. 0 = 20 N minimum.
+                                        # 40 mm ping pong balls (Session 3): closed 0.030, speed 0.3, force 0.0
   move_timeout_s: 5.0
 # The position register <-> gap map lives in gripper_calibration.yaml once measured
 # (`ros2 run cc_tools gripper calibrate`); until then 0 = 50 mm, 255 = 0 mm is assumed.

@@ -148,14 +148,19 @@ def _rect_circle_gap(x0, x1, y0, y1, cx, cy, rad):
 
 
 def finger_neighbour_clearance(pitch, ball_radius, finger_width, finger_thickness,
-                               open_clearance, jaw_axis_deg, lattice_angle_deg=0.0):
+                               open_clearance, jaw_axis_deg, lattice_angle_deg=0.0,
+                               neighbour_radius=None):
     """Smallest top-view gap between the two open fingers and the 6 neighbouring balls.
 
     The gripper is centred on a hole. Each finger is a rectangle `finger_thickness` long
     along the jaw axis and `finger_width` across it, with its inner face
     `ball_radius + open_clearance` from the axis. jaw_axis_deg is measured in the same
-    frame as lattice_angle_deg. All neighbour holes are assumed occupied (worst case).
+    frame as lattice_angle_deg. All neighbour holes are assumed occupied (worst case), by balls
+    of neighbour_radius (default: ball_radius). neighbour_radius 0 = neighbour holes empty.
     """
+    nr = ball_radius if neighbour_radius is None else neighbour_radius
+    if nr <= 0:
+        return math.inf
     inner = ball_radius + open_clearance
     outer = inner + finger_thickness
     worst = math.inf
@@ -164,7 +169,7 @@ def finger_neighbour_clearance(pitch, ball_radius, finger_width, finger_thicknes
         cx, cy = pitch * math.cos(a), pitch * math.sin(a)
         for x0, x1 in ((inner, outer), (-outer, -inner)):
             worst = min(worst, _rect_circle_gap(x0, x1, -finger_width / 2, finger_width / 2,
-                                                cx, cy, ball_radius))
+                                                cx, cy, nr))
     return worst
 
 
@@ -189,13 +194,13 @@ def corridor_radius(open_clearance, neighbour_clearance, capture_radius,
 
 def best_open_clearance(pitch, ball_radius, finger_width, finger_thickness, jaw_axis_deg,
                         capture_radius, margins, max_open_clearance, lattice_angle_deg=0.0,
-                        step=1e-4):
+                        step=1e-4, neighbour_radius=None):
     """Open clearance per side that maximises the corridor radius (grid search)."""
     best = (-math.inf, None)
     c = step
     while c <= max_open_clearance + 1e-12:
         nc = finger_neighbour_clearance(pitch, ball_radius, finger_width, finger_thickness,
-                                        c, jaw_axis_deg, lattice_angle_deg)
+                                        c, jaw_axis_deg, lattice_angle_deg, neighbour_radius)
         r, _, _ = corridor_radius(c, nc, capture_radius, *margins)
         if r > best[0]:
             best = (r, c)

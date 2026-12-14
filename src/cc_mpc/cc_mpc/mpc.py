@@ -5,7 +5,7 @@ Model    x = [q, qd] (6 + 6), u = qdd (6): exact double integrator over dt,
 Task     fingertip position p and tool orientation in the BOARD frame, linearised at the
          current joint state every control step (the "time-varying" part):
              p(q) ~ p(q0) + Jp (q - q0),   e_R(q) ~ e_R(q0) - Jw (q - q0)
-         (over the 0.4 s horizon the arm moves < 1 cm: linearisation error < 0.3 mm, checked
+         (over the ~0.4 s horizon the arm moves < 1 cm: linearisation error < 0.3 mm, checked
          in the simulation)
 Cost     sum_k |p_k - p_ref,k|^2_Wp + |e_R,k|^2_Wr + |qd_k|^2_Wv + |u_k|^2_Ru + |u_k - u_k-1|^2_Rd
          + terminal |p_N - p_ref,N|^2_Wpf + |qd_N|^2_Wvf          (zero velocity at the goal)

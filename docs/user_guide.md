@@ -68,7 +68,7 @@ Run from the **repo root**.
 | `python3 -m pytest src/<package>/test` | Pure-logic unit tests, one package per run (the `conftest.py` files clash in one run). No ROS needed: the ROS nodes' logic is tested with stand-ins. |
 | `PYTHONPATH=src/cc_board:src/cc_tools:src/cc_game python3 -m cc_game.play --sim` | Play against the greedy robot in the terminal |
 | `PYTHONPATH=src/cc_board:src/cc_tools:src/cc_game python3 -m cc_game.sim --games 200` | Robot-vs-robot games: termination and move statistics |
-| `PYTHONPATH=src/cc_mpc:src/cc_motion:src/cc_tools:src/cc_board python3 -m cc_mpc.sim --out docs/figures` | MPC vs baseline closed-loop simulation; figures and table ([mpc_design.md](mpc_design.md)) |
+| `PYTHONPATH=src/cc_mpc:src/cc_motion:src/cc_tools:src/cc_board python3 -m cc_mpc.sim --out docs/figures` | MPC vs baseline closed-loop simulation; figures and table ([mpc_design.md](mpc_design.md)). `--load 4` models the solve latency seen on the robot (deadline check), `--set dt=0.03` overrides mpc.yaml, `--no-plots` skips matplotlib |
 | `PYTHONPATH=src/cc_perception:src/cc_registration:src/cc_tools:src/cc_board python3 -m cc_perception.offline evaluate bags/session1_frames` | Perception accuracy on labelled frames (`calibrate` refits `perception_model.yaml`) |
 | `PYTHONPATH=src/cc_registration:src/cc_tools:src/cc_board python3 -m cc_registration.evaluate bags/session1_frames` | Register the board in the frames from `extract_frames` and compare with the touch-off; writes `registration_eval/report.md` and overlays |
 | `python3 docs/make_figures.py` | Regenerate the hole map and layout pictures |
@@ -161,7 +161,7 @@ If the pendant slider is locked in remote control, set it with
 |---|---|---|
 | `ros2 run cc_motion cc plan 60 64` | no | Plans a ball move from hole 60 to 64 against the live board pose and prints the segments and duration |
 | `ros2 run cc_motion cc move 60 64 [--controller baseline\|mpc] [--verify]` | **yes** | One pick-and-place (MoveBall). Prints stages and per-segment metrics. Logged to `bags/moves/moves_<date>.jsonl`. |
-| `ros2 run cc_motion cc sequence src/cc_bringup/config/trials.yaml [--controller ...] [--repeat N]` | **yes** | Repeated trials (out-and-back pairs: the board ends as it started) |
+| `ros2 run cc_motion cc sequence src/cc_bringup/config/trials.yaml [--controller ...] [--repeat N]` | **yes** | Repeated trials (out-and-back pairs: the board ends as it started). `trials_pingpong.yaml`: the 6-pair set for 40 mm ping pong balls with empty neighbours (needs the ping pong config, see [session3_results.md](sessions/session3_results.md#set-up)) |
 | `ros2 run cc_motion cc pose scan_full` / `cc scan` / `cc stop` | yes / no / stops | Named pose via move_ball; scan the board and print it; safety stop (cancels everything and clears the "holding" state) |
 | `ros2 run cc_game play [--no-perception] [--resume]` | **yes** | The game: robot (blue, near side) vs human (red, far side), per `game.yaml`. The robot scans after your move to see what changed; `--no-perception` = type moves as `from to`. `q` stops safely. Logged to `bags/games/`. |
 | `ros2 run cc_mpc mpc_controller` | via move_ball | The MPC action server (started by `game.launch.py`). Needs the speed slider at 100 %. Per-segment CSVs in `bags/mpc/`. Design and limits: [mpc_design.md](mpc_design.md). |
@@ -238,12 +238,15 @@ git add src/cc_bringup/config && git commit -m "Session calibration results" && 
 * **A move failed holding a ball** (`robot_holding_ball: true`): take the ball by hand
   (`gripper open`), then `cc stop` to clear the state.
 * **MPC: `NOT_AT_START` / speed scaling**: slider to 100 %; that segment already ran on the
-  baseline. `enable_comms` sets the slider to 20 % every time T1 starts.
+  baseline. `TCP not at the segment start: 3.1 mm off the hole axis`: the planner's and the MPC's
+  model corrections disagree by 2–3 mm (Session 3); `mpc.yaml` `node.start_tolerance_m` 0.005
+  stops most of the fallbacks (Session 3 also saw 8.2 mm once). `enable_comms` sets the slider to 20 % every time T1 starts.
 * **MPC: `N missed deadlines`, or `solve` in the hundreds of ms in the T2 log**: the solve does
-  not fit in the 20 ms period. `game.launch.py` already gives `mpc_controller` one BLAS thread
+  not fit in the control period. `game.launch.py` already gives `mpc_controller` one BLAS thread
   (without it: 531 ms on the lab PC). Check the budget offline with `ros2 run cc_mpc mpc_sim`
-  (single-threaded it should print ~4–5 ms). With the whole stack running it still took ~16 ms
-  in Session 2 and missed deadlines; see [session2_results.md](sessions/session2_results.md).
+  (single-threaded it should print ~4–5 ms; `--load 4` emulates the robot). The period is now
+  30 ms (deadline 45 ms): 12.3 ms mean, 3 misses in 40 segments in Session 3. If misses grow,
+  try `dt: 0.04`, `horizon: 10`; see [session3_results.md](sessions/session3_results.md).
 * **`gripper`: `TimeoutError` in `_cmd`**: the URCap server accepted the connection but does not
   answer. Use the pendant's Robotiq toolbar (Reset, Activate), or
   `ros2 service call /reset_gripper std_srvs/srv/Trigger {}`; then retry. Never force the jaws

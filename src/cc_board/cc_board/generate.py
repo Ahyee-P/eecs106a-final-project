@@ -31,6 +31,8 @@ DEFAULT_OUTPUT = os.path.join(CONFIG_DIR, 'board_geometry.yaml')
 
 
 def _f(v, nd=7):
+    if not math.isfinite(float(v)):
+        return None                      # e.g. neighbour clearance with the neighbours empty
     return round(float(v), nd) + 0.0     # + 0.0 turns -0.0 into 0.0
 
 
@@ -224,6 +226,8 @@ def build_board(raw, cfg, dxf_name='', dxf_hash='', dxf_units=None):
     rest = g.ball_rest_geometry(lip_top, ins['cone_rim_diameter_in'] * g.INCH / 2,
                                 ins['cone_depth_in'] * g.INCH, ball['diameter_in'] * g.INCH / 2)
     R_ball = ball['diameter_in'] * g.INCH / 2
+    # balls assumed in the 6 holes around the one being picked (worst case); 0 = kept empty
+    R_nb = float(ball.get('neighbour_diameter_in', ball['diameter_in'])) * g.INCH / 2
     base_h = ins['base_cylinder_height_in'] * g.INCH
     wood_t = float(bc['wood']['thickness_m'])
     if base_h > wood_t:
@@ -246,7 +250,7 @@ def build_board(raw, cfg, dxf_name='', dxf_hash='', dxf_units=None):
     families = {}
     for fam, off in (('on_lattice', 0.0), ('between_neighbours', 30.0)):
         families[fam] = g.finger_neighbour_clearance(pitch, R_ball, w, t, c_open,
-                                                     lat_angle + off, lat_angle)
+                                                     lat_angle + off, lat_angle, R_nb)
     jaw_family = max(families, key=families.get)
     off = 0.0 if jaw_family == 'on_lattice' else 30.0
     jaw_axes = sorted(g.wrap_deg(lat_angle + off + 60 * k) % 180 for k in range(3))
@@ -258,7 +262,7 @@ def build_board(raw, cfg, dxf_name='', dxf_hash='', dxf_units=None):
         raise g.GeometryError(f'no lateral corridor left (binding: {binding}, {r_corr:.4f} m)')
     c_best, r_best = g.best_open_clearance(
         pitch, R_ball, w, t, lat_angle + off, rest['capture_radius'], margins,
-        float(gc['stroke_m']) / 2 - R_ball, lat_angle)
+        float(gc['stroke_m']) / 2 - R_ball, lat_angle, neighbour_radius=R_nb)
 
     # ---- heights for motion -------------------------------------------------------------
     min_tip = lip_top + float(mg['tip_above_lip_m'])

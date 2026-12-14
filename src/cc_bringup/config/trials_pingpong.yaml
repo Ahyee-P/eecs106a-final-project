@@ -1,0 +1,16 @@
+# Repeated trials with the SIX 40 mm ping pong balls (2026-12-13):
+#   ros2 run cc_motion cc sequence src/cc_bringup/config/trials_pingpong.yaml --controller mpc
+# out_and_back: a -> b then b -> a (pair by pair), so the board ends as it started.
+# Start: ONE ping pong ball in each `a` (60, 64, 0, 120, 10, 22), every other hole EMPTY.
+# The 40 mm balls leave no room for the open fingers next to another ball (board_physical.yaml
+# neighbour_diameter_in: 0), so no hole of one pair is a neighbour of a hole of another pair
+# (checked: the closest holes of two different pairs are > 1.5 pitch apart).
+# Subset of trials.yaml: centre, far/near across the centre, both star tips on the y axis, one
+# tip near the robot and one on the far side (dropped: the mirror tips 98->87 and 110->96).
+out_and_back:
+  - [60, 61]      # centre, one step
+  - [64, 56]      # far / near along the board's y axis (crosses the centre)
+  - [0, 4]        # +y star tip
+  - [120, 116]    # -y star tip
+  - [10, 24]      # tri_150 tip (near the robot)
+  - [22, 33]      # tri_030 tip (far side)

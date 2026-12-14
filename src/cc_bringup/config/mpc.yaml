@@ -1,8 +1,12 @@
 # Constrained MPC for the precision segments (cc_mpc). Design: docs/mpc_design.md.
 # Units: m, rad, s. Heights are fingertip z in the board frame.
 mpc:
-  dt: 0.02                      # control period (50 Hz); the velocity stream is interpolated at 250 Hz
-  horizon: 20                   # steps (0.4 s)
+  # 2026-12-13 retune (was dt 0.02, horizon 20): that setting missed the 30 ms deadline on the
+  # lab PC with the stack running (Session 2: 16 / 32 ms, abort). mpc_sim --load 4 reproduces
+  # it; dt 0.03 / N 13 gives 0 deadline aborts at --load 4 and 6 (deadline 45 ms), same
+  # nominal tracking. Cost: weaker rejection of large bumps (see docs/mpc_design.md).
+  dt: 0.03                      # control period (33 Hz); the velocity stream is interpolated at 250 Hz
+  horizon: 13                   # steps (0.39 s)
   weights:
     pos_xy: 4.0e+5              # lateral tracking of the hole axis (per m^2, per step)
     pos_z: 1.0e+5               # vertical tracking of the reference profile
