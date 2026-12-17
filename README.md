@@ -96,6 +96,8 @@ ros2 launch cc_bringup game.launch.py
   move_ball         /cc/move_ball, /cc/go_to_named_pose   pick-and-place, board-relative
   mpc_controller    /cc/mpc_segment                       precision segments (optional)
 ros2 run cc_game play                                     the game (asks: 2/3/4/6 players)
+ros2 run cc_game play --ui                                the game in a browser: http://localhost:8080
+python tools/play_sim.py                                  simulated game in the browser, any computer, no ROS
 ros2 run cc_motion cc move 60 64                          one move, for testing
 python3 tools/export_session_data.py                      zip of bags/ results (no raw bags)
 ```

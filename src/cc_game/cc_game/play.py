@@ -6,6 +6,8 @@
     ros2 run cc_game play --no-perception       # real robot; you type your moves
     ros2 run cc_game play --resume              # continue a stopped game from a fresh scan
     ros2 run cc_game play --config my_game.yaml # explicit players / seating (see game.yaml)
+    ros2 run cc_game play --ui                  # browser UI at http://localhost:8080 (cc_game.ui)
+    ros2 run cc_game play --sim --ui            # the same UI with the simulated robot
 
 At start-up it asks for the total number of players (2, 3, 4 or 6), then which colours are
 human-controlled ("none" = the robot plays every colour), prints who controls which colour and
@@ -40,9 +42,9 @@ def render(board, state):
 class HintingOrchestrator(Orchestrator):
     """Prints the board before each turn and answers "hint" at the prompts."""
 
-    def _ask(self, prompt):
+    def _ask(self, prompt, kind='text'):
         while True:
-            ans = super()._ask(prompt)
+            ans = super()._ask(prompt, kind)
             if ans.lower() == 'hint':
                 p = self.game.current
                 self.b.say(greedy.explain(self.game.rules, self.game.state, p.colour, p.goal))
@@ -176,10 +178,22 @@ def main(argv=None):
     ap.add_argument('--controller', choices=['default', 'baseline', 'mpc'], default='default',
                     help='MoveBall precision-segment controller')
     ap.add_argument('--log', help='turn log (JSON lines); default bags/games/<time>.jsonl')
+    ap.add_argument('--ui', action='store_true',
+                    help='browser UI instead of the terminal prompts (set-up, live board map, '
+                         'moves by clicking); the terminal keeps the log')
+    ap.add_argument('--host', default='127.0.0.1',
+                    help='--ui: address to listen on (0.0.0.0 = other computers too)')
+    ap.add_argument('--port', type=int, default=8080, help='--ui: port (default 8080)')
+    ap.add_argument('--open', action='store_true',
+                    help='--ui: open the page in the default web browser')
+    ap.add_argument('--sim-delay', type=float, default=0.6,
+                    help='--sim --ui: seconds per simulated robot move, to watch the map')
     args = ap.parse_args(argv)
 
     board = load_board()
     cfg = load_game_cfg(args.config)
+    if args.ui:
+        return run_ui(args, board, cfg)
     if not args.config:
         cfg = ask_players(cfg, n=args.players, humans=args.humans, confirm=not args.yes)
     from cc_tools import paths
@@ -202,6 +216,62 @@ def main(argv=None):
     winner = orch.run(resume=args.resume)
     print(render(board, orch.game.state))
     return 0 if winner else 1
+
+
+def run_ui(args, board, cfg):
+    """play --ui: the page sets up each game; the backend is made per game (the ROS one once)."""
+    from cc_tools import paths
+
+    from cc_game import ui
+    from cc_game.players import load_players, start_position
+
+    o = cfg.get('orchestrator') or {}
+    ros = {}
+    sim = {}
+
+    def make_backend(game_cfg, resume):
+        if args.sim:
+            if not (resume and 'b' in sim):     # resume: keep the simulated board as it is
+                truth = start_position(load_players(game_cfg, board), board)
+                sim['b'] = SimBackend(truth, perception=not args.no_perception)
+            return sim['b']
+        if 'b' not in ros:
+            from cc_game.backends import RosBackend
+            try:
+                ros['b'] = RosBackend(perception=not args.no_perception,
+                                      scan_frames=int(o.get('scan_frames', 0)),
+                                      controller={'default': 0, 'baseline': 1,
+                                                  'mpc': 2}[args.controller],
+                                      home_pose=o.get('home_pose', 'scan_full'))
+            except Exception:
+                try:                            # let the next "start" try again
+                    import rclpy
+                    rclpy.shutdown()
+                except Exception:
+                    pass
+                raise
+        return ros['b']
+
+    def new_log_path():
+        if args.log:
+            return args.log
+        return os.path.join(paths.data_dir('games'), f'game_{paths.timestamp()}.jsonl')
+
+    def ready(srv, hub):
+        if args.open:
+            import webbrowser
+            webbrowser.open(f'http://localhost:{srv.server_address[1]}/')
+
+    try:
+        ui.serve(board, cfg, make_backend, new_log_path, host=args.host, port=args.port,
+                 start_colours=_start_colours(), fixed_cfg=cfg if args.config else None,
+                 resume_first=args.resume, move_delay=args.sim_delay if args.sim else 0.0,
+                 server_ready=ready, mode='sim' if args.sim else 'robot',
+                 perception=not args.no_perception)
+    except OSError as e:
+        print(f'cannot open the UI on {args.host}:{args.port}: {e} (try --port 8081)')
+        return 1
+    return 0
 
 
 if __name__ == '__main__':

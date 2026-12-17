@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robotic Chinese Checkers: play</title>
+<!-- Same type and palette as the project website (final report). Offline the system font is used. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#ffffff, #0e1424); --soft: light-dark(#f1f4f9, #161e33);
+    --ink: light-dark(#1a2238, #e6ebf5); --mute: light-dark(#4a5568, #a9b3c7);
+    --line: light-dark(#dde3ec, #28324c); --navy: #14203f;
+    --blue: light-dark(#2f6fed, #6f9bff); --orange: #f2a541; --red: #e4572e;
+    --green: #1f9d74; --yellow: #f2c230; --amber: #d9822b;
+    --tint: light-dark(#eef3fd, #131b30);
+    --wood: #e3c79b; --wood-edge: #b8925c; --hole: #6e5232;
+    --shadow: 0 1px 2px rgba(20,32,63,.06), 0 6px 20px rgba(20,32,63,.05);
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--soft); color: var(--ink); display: flex; flex-direction: column;
+         font: 15.5px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+  h1, h2, h3 { font-family: Montserrat, Inter, system-ui, sans-serif; line-height: 1.1; margin: 0; }
+
+  /* header: the report's navy hero band */
+  .hero { background: var(--navy); color: #fff; padding: 14px max(2.5vw, 16px);
+          display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .hero .grow { flex: 1; }
+  .kick { font: 600 13px Inter, system-ui, sans-serif; color: var(--orange); margin-bottom: 4px; }
+  .hero h1 { font-size: clamp(22px, 2.4vw, 30px); font-weight: 800; }
+  #status { color: #c9d4ec; margin-top: 6px; font-size: 15px; }
+  #status b { color: #fff; }
+  .modetag { font: 600 13px Inter, sans-serif; border-radius: 999px; padding: 5px 12px; }
+  .modetag.sim { background: var(--orange); color: #1a2238; }
+  .modetag.robot { background: var(--green); color: #fff; }
+
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 18px;
+         padding: 18px max(2.5vw, 16px); min-height: 0; }
+  @media (max-width: 980px) { main { grid-template-columns: minmax(0, 1fr); } }
+  aside { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; min-height: 0; }
+
+  /* cards: the report's .blk with a coloured dot before the title */
+  .blk { background: var(--bg); border-radius: 16px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .blk > h3 { font-size: 18px; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .blk > h3::before { content: ""; width: 12px; height: 12px; border-radius: 50%;
+                      background: var(--sec, var(--blue)); flex: none; }
+  .mapcard { display: flex; flex-direction: column; padding: 14px 16px; min-height: 480px; }
+  #map { flex: 1; width: 100%; min-height: 0; }
+
+  .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px;
+           color: var(--mute); }
+  .legend { display: flex; gap: 14px; margin-left: auto; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* buttons: the report's pills */
+  .btn { font: 600 15px Inter, system-ui, sans-serif; display: inline-flex; align-items: center;
+         justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 999px;
+         border: 1.5px solid var(--blue); background: var(--blue); color: #fff; cursor: pointer; }
+  .btn.o { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+  .btn.sm { min-height: 34px; padding: 0 14px; font-size: 14px; }
+  .btn.light { background: transparent; color: #fff; border-color: #5a6a96; }
+  .btn:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn.o:hover:not(:disabled) { border-color: var(--blue); filter: none; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn:focus-visible, .seg button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg button { font: 600 14px Inter, system-ui, sans-serif; border: 0; background: transparent;
+                color: var(--ink); padding: 7px 16px; cursor: pointer; min-height: 36px; }
+  .seg button + button { border-left: 1.5px solid var(--line); }
+  .seg button.on { background: var(--navy); color: #fff; }
+  :root .seg button.on { background: light-dark(var(--navy), var(--blue)); }
+
+  .row { display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .sw { width: 18px; height: 18px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.5px #0003; }
+  .grow { flex: 1; }
+  .muted { color: var(--mute); font-size: 14px; }
+  .label { font: 600 13px Montserrat, Inter, sans-serif; color: var(--mute); margin: 4px 0 8px; }
+  .err { color: var(--red); font-size: 14px; margin-top: 8px; }
+  .tag { font: 600 12.5px Inter, sans-serif; border-radius: 999px; padding: 3px 10px; }
+  .tag.robot { background: light-dark(var(--navy), #2b3a66); color: #fff; }
+  .tag.human { background: var(--orange); color: #1a2238; }
+  .cur { background: var(--tint); margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-radius: 10px; }
+  .row.cur + .row { border-top-color: transparent; }
+  .bar { height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; margin-top: 5px; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--c, var(--green)); }
+  .note { margin-top: 12px; padding: 12px 14px; background: var(--soft); border-radius: 10px;
+          white-space: pre-wrap; font-size: 14.5px; border-left: 3px solid var(--amber); }
+  .note.info { border-left-color: var(--blue); }
+  .raw { margin-top: 12px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--mute);
+         white-space: pre-wrap; }
+  .sel { margin-top: 12px; font-size: 14.5px; }
+  #ptext { color: var(--mute); }
+  #prompt.ask { box-shadow: 0 0 0 2px var(--sec, var(--blue)), var(--shadow); }
+  #log { font: 12.5px/1.4 ui-monospace, Menlo, Consolas, monospace; max-height: 280px; overflow-y: auto;
+         white-space: pre-wrap; }
+  #log div { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  #log .warn { color: light-dark(#b1451f, #ff8a66); }
+  #log .answer { color: var(--blue); }
+  #log .hint { color: var(--green); }
+  #log .title { font-weight: 700; }
+  .steps { display: flex; gap: 4px; margin-top: 10px; }
+  .steps i { flex: 1; height: 7px; border-radius: 4px; background: var(--soft); }
+  .steps i.done { background: color-mix(in srgb, var(--blue) 45%, transparent); }
+  .steps i.now { background: var(--blue); animation: pulse 1s infinite alternate; }
+  @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
+  #conn { display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+          background: var(--red); color: #fff; padding: 8px 16px; border-radius: 999px; z-index: 9;
+          font-weight: 600; }
+  .hole.click { cursor: pointer; }
+  .movearrow { animation: dash .8s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
+  .hidden { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="grow">
+    <div class="kick">EECS C106A / ME C206A · Fall 2026 · Team 6</div>
+    <h1>Robotic Chinese Checkers</h1>
+    <div id="status">connecting…</div>
+  </div>
+  <span id="modetag" class="modetag hidden"></span>
+  <button id="stopbtn" class="btn danger hidden" title="Stops at the next question or turn; a running robot move finishes first. Emergency stop: the pendant.">Stop game</button>
+</header>
+<main>
+  <section class="blk mapcard" style="--sec:var(--amber)">
+    <div class="tools">
+      <h3 style="font-size:18px;color:var(--ink);margin-right:6px">Board</h3>
+      <div class="seg"><button id="idsbtn" title="Show hole numbers">Hole numbers</button></div>
+      <button id="rotbtn" class="btn o sm" title="Rotate the map by 60°">Rotate ⟳</button>
+      <div class="legend">
+        <span><svg width="24" height="14"><line x1="2" y1="7" x2="22" y2="7" stroke="#d9822b" stroke-width="4" stroke-linecap="round"/></svg>last move</span>
+        <span><svg width="24" height="14"><line x1="2" y1="7" x2="22" y2="7" style="stroke:light-dark(#14203f,#c9d4ec)" stroke-width="4" stroke-dasharray="6 4"/></svg>robot moving</span>
+        <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#e4572e" stroke-width="2.5"/></svg>camera disagrees</span>
+        <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#d9822b" stroke-width="2" stroke-dasharray="3 2"/></svg>unreadable</span>
+        <span><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#1f9d74"/></svg>legal hole</span>
+      </div>
+    </div>
+    <svg id="map" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Board map"></svg>
+  </section>
+  <aside>
+    <section id="setup" class="blk hidden" style="--sec:var(--blue)">
+      <h3>New game</h3>
+      <div id="setup-fixed" class="hidden">
+        <div class="label">Players from the --config file</div>
+        <div id="fixed-list"></div>
+      </div>
+      <div id="setup-choose">
+        <div class="label">Total number of players</div>
+        <div class="seg" id="counts" style="margin-bottom:14px"></div>
+        <div class="label">Who controls each colour (turn order)</div>
+        <div id="colours"></div>
+        <div class="buttons" style="margin-top:8px">
+          <button id="allrobot" class="btn o sm">Robot plays every colour</button>
+        </div>
+      </div>
+      <div id="summary" class="note info"></div>
+      <div class="buttons">
+        <button id="gobtn" class="btn">Start game</button>
+        <button id="cancelsetup" class="btn o hidden">Cancel</button>
+      </div>
+      <div id="setuperr" class="err"></div>
+    </section>
+
+    <section id="result" class="blk hidden" style="--sec:var(--orange)">
+      <h3 id="resulttitle"></h3>
+      <div id="resultmsg" class="muted"></div>
+      <div class="buttons">
+        <button id="newbtn" class="btn">New game</button>
+        <button id="resumebtn" class="btn o hidden" title="Same players; the position is read from a fresh scan of the board">Resume this game</button>
+      </div>
+      <div id="resumeerr" class="err"></div>
+    </section>
+
+    <section id="prompt" class="blk hidden">
+      <h3 id="ptitle"></h3>
+      <div id="ptext"></div>
+      <div id="pdetail" class="note hidden"></div>
+      <div id="psel" class="sel hidden"></div>
+      <div class="buttons" id="pbuttons"></div>
+      <div class="raw" id="praw"></div>
+    </section>
+
+    <section id="activity" class="blk hidden" style="--sec:light-dark(var(--navy), var(--blue))">
+      <h3>Robot</h3>
+      <div id="acttext"></div>
+      <div class="steps" id="actsteps"></div>
+    </section>
+
+    <section id="players" class="blk hidden" style="--sec:var(--green)">
+      <h3 id="playershead">Players</h3>
+      <div id="plist"></div>
+    </section>
+
+    <section class="blk" style="--sec:var(--mute)">
+      <h3>Log</h3>
+      <div id="log"></div>
+      <div class="muted" id="logpath" style="margin-top:8px;overflow-wrap:anywhere"></div>
+    </section>
+  </aside>
+</main>
+<div id="conn">lost connection to the game, retrying…</div>
+
+<script>
+'use strict';
+const COLOURS = {
+  black: ['#1c1f2b', '#8890a6'], white: ['#f7f7f4', '#8d8d86'], red: ['#e4572e', '#9c3216'],
+  yellow: ['#f2c230', '#a07d0e'], green: ['#1f9d74', '#106148'], blue: ['#2f6fed', '#1a45a8'],
+};
+const STAGES = ['TRANSIT_TO_PICK', 'DESCEND_TO_GRASP', 'LIFT_OUT', 'TRANSIT_TO_PLACE',
+                'DESCEND_TO_RELEASE', 'RETREAT', 'RETURN'];
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const INK = {last: '#d9822b', robot: '#14203f', hint: '#1f9d74', bad: '#e4572e', unread: '#d9822b',
+             sel: '#14203f'};
+// prompt kinds that need attention get a red / amber accent (the report's colours)
+const ACCENT = {illegal_typed: 'var(--red)', illegal_hand: 'var(--red)', move_failed: 'var(--red)',
+                holding: 'var(--red)', verify_fix: 'var(--amber)', init_fix: 'var(--amber)',
+                put_back: 'var(--amber)', unreadable: 'var(--amber)', not_possible: 'var(--amber)'};
+
+let BOARD = null;          // /api/board
+let S = null;              // latest /api/state
+let ui = {
+  setupOpen: false, n: null, humans: new Set(), selected: null, sending: false,
+  showIds: localStorage.getItem('cc_ids') === '1', rot: +(localStorage.getItem('cc_rot') || 0),
+  flash: '',
+};
+
+// ---- helpers ----------------------------------------------------------------------------
+function el(tag, attrs, parent, text) {
+  const e = tag.startsWith('svg:') ? document.createElementNS(NS, tag.slice(4))
+                                   : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function clear(e) { while (e.firstChild) e.removeChild(e.firstChild); return e; }
+function show(e, on) { (typeof e === 'string' ? $(e) : e).classList.toggle('hidden', !on); }
+function swatch(colour, parent) {
+  const s = el('span', {class: 'sw'}, parent);
+  s.style.background = (COLOURS[colour] || ['#ccc'])[0];
+  return s;
+}
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                               body: JSON.stringify(body || {})});
+  let j = {};
+  try { j = await r.json(); } catch (e) { /* empty */ }
+  return j;
+}
+function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+
+// ---- map geometry -----------------------------------------------------------------------
+function upAngle() { return BOARD.robot_angle_deg + 60 * ui.rot; }
+function project(x, y) {
+  const t = (90 - upAngle()) * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  return [x * c - y * s, -(x * s + y * c)];
+}
+
+// what the map shows: {pos, flags, legal, last, robot, hint, preview, clickable}
+function setupVisible() {
+  // the server says 'setup' before the first game; afterwards "New game" opens it
+  return !!S && (S.phase === 'setup' || (ui.setupOpen && ['over', 'stopped', 'error'].includes(S.phase)));
+}
+function mapModel() {
+  if (setupVisible() || !S || (S.phase !== 'playing' && !S.game)) {
+    return {pos: previewPosition(), preview: true};
+  }
+  const g = S.game;
+  if (!g) return {pos: {}, preview: false};
+  const p = S.prompt;
+  const clickable = !!(p && p.map && g.current_human && !ui.sending);
+  const hint = S.hint && S.hint.turn === g.turn ? S.hint.path : null;
+  return {pos: g.position, flags: g.scan, legal: g.legal, last: g.last && g.last.path,
+          robot: S.robot, hint, clickable, current: currentPlayer()};
+}
+function previewPosition() {
+  const pos = {};
+  for (const r of setupRows()) for (const h of BOARD.triangles[r.triangle]) pos[h] = r.colour;
+  return pos;
+}
+function currentPlayer() {
+  const g = S && S.game;
+  return g && g.players.find((p) => p.name === g.current);
+}
+
+function drawMap() {
+  const svg = clear($('map'));
+  if (!BOARD) return;
+  const m = mapModel();
+  const P = {};
+  let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
+  const grow = (q) => {
+    minx = Math.min(minx, q[0]); maxx = Math.max(maxx, q[0]);
+    miny = Math.min(miny, q[1]); maxy = Math.max(maxy, q[1]);
+  };
+  let rmax = 0;
+  for (const [h, x, y] of BOARD.holes) {
+    P[h] = project(x, y);
+    grow(P[h]);
+    rmax = Math.max(rmax, Math.hypot(x, y));
+  }
+  for (const [x, y] of BOARD.outline || []) { grow(project(x, y)); rmax = Math.max(rmax, Math.hypot(x, y)); }
+  const R = rmax + 30;
+  const a = BOARD.robot_angle_deg * Math.PI / 180;
+  const lp = project(R * Math.cos(a), R * Math.sin(a));
+  grow([lp[0] - 40, lp[1] - 14]); grow([lp[0] + 40, lp[1] + 14]);
+  const pad = 30;
+  svg.setAttribute('viewBox', `${minx - pad} ${miny - pad} ${maxx - minx + 2 * pad} ${maxy - miny + 2 * pad}`);
+  const defs = el('svg:defs', {}, svg);
+  for (const [id, col] of [['ah-last', INK.last], ['ah-robot', INK.robot], ['ah-hint', INK.hint]]) {
+    const mk = el('svg:marker', {id, viewBox: '0 0 10 10', refX: 6, refY: 5, markerWidth: 4,
+                                 markerHeight: 4, orient: 'auto-start-reverse'}, defs);
+    el('svg:path', {d: 'M0,0 L10,5 L0,10 z', fill: col}, mk);
+  }
+  // board: the wood outline, then each star point tinted with the colour that starts there
+  if (BOARD.outline && BOARD.outline.length > 2) {
+    const pts = BOARD.outline.map(([x, y]) => project(x, y).join(',')).join(' ');
+    el('svg:polygon', {points: pts, fill: 'var(--wood)', stroke: 'var(--wood-edge)',
+                       'stroke-width': 4}, svg);
+  }
+  const r = BOARD.pitch_mm / 2;
+  for (const [tri, holes] of Object.entries(BOARD.triangles)) {
+    const col = BOARD.start_colours[tri];
+    if (!col) continue;
+    for (const h of holes) {
+      el('svg:circle', {cx: P[h][0], cy: P[h][1], r: r + 0.5, fill: COLOURS[col][0],
+                        opacity: col === 'white' ? 0.35 : 0.16}, svg);
+    }
+  }
+  // robot label
+  el('svg:text', {x: lp[0], y: lp[1], 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+                  'font-size': 20, 'font-weight': 800, fill: 'var(--mute)', 'font-family': 'Montserrat, Inter, sans-serif',
+                  'letter-spacing': 3}, svg, BOARD.mode === 'sim' ? 'ROBOT (SIMULATED)' : 'ROBOT');
+
+  const legalFrom = m.legal || {};
+  const targets = ui.selected !== null && legalFrom[ui.selected] ? legalFrom[ui.selected] : {};
+  const cur = m.current;
+  for (const [h] of BOARD.holes) {
+    const [cx, cy] = P[h];
+    const g = el('svg:g', {class: 'hole'}, svg);
+    const ball = m.pos[h];
+    const fl = m.flags || {};
+    let tip = `hole ${h}: ${ball || 'empty'}`;
+    el('svg:circle', {cx, cy, r: 13.5, fill: 'var(--hole)', opacity: 0.85}, g);
+    if (ball) {
+      const [f, s] = COLOURS[ball] || ['#999', '#333'];
+      el('svg:circle', {cx, cy, r: 15.5, fill: f, stroke: s, 'stroke-width': 2}, g);
+      el('svg:circle', {cx: cx - 4.5, cy: cy - 5, r: 4.5, fill: '#fff', opacity: 0.35}, g);
+    }
+    const dis = fl.disagree && fl.disagree[h];
+    if (dis) {
+      tip += ` (camera sees ${dis[1] || 'empty'})`;
+      el('svg:circle', {cx, cy, r: 20, fill: 'none', stroke: INK.bad, 'stroke-width': 3.5}, g);
+      if (dis[1]) {
+        el('svg:circle', {cx: cx + 14, cy: cy - 14, r: 6, fill: COLOURS[dis[1]][0],
+                          stroke: INK.bad, 'stroke-width': 1.5}, g);
+      }
+    } else if (fl.unknown && fl.unknown.includes(+h)) {
+      tip += ' (unreadable in the last scan)';
+      el('svg:circle', {cx, cy, r: 20, fill: 'none', stroke: INK.unread, 'stroke-width': 3,
+                        'stroke-dasharray': '5 4'}, g);
+    }
+    if (m.clickable) {
+      const own = cur && ball === cur.colour;
+      if (+h === ui.selected) {
+        el('svg:circle', {cx, cy, r: 20, fill: 'none', stroke: INK.sel, 'stroke-width': 4}, g);
+      } else if (own && legalFrom[h] && ui.selected === null) {
+        el('svg:circle', {cx, cy, r: 19, fill: 'none', stroke: INK.sel, 'stroke-width': 1.5,
+                          opacity: 0.55}, g);
+      }
+      if (targets[h]) {
+        el('svg:circle', {cx, cy, r: 7, fill: INK.hint, stroke: '#fff', 'stroke-width': 2}, g);
+      }
+      if (own || ui.selected !== null) {
+        g.classList.add('click');
+        g.addEventListener('click', () => clickHole(+h));
+      }
+    }
+    if (ui.showIds) {
+      const dark = !ball || ['black', 'blue', 'red', 'green'].includes(ball);
+      el('svg:text', {x: cx, y: cy + 4, 'text-anchor': 'middle', 'font-size': 11,
+                      'font-weight': 600, fill: dark ? '#fff' : '#222',
+                      'pointer-events': 'none'}, g, String(h));
+    }
+    el('svg:title', {}, g, tip);
+  }
+  const line = (path, col, marker, extra) => {
+    const pts = path.map((h) => P[h].join(',')).join(' ');
+    return el('svg:polyline', Object.assign({points: pts, fill: 'none', stroke: col,
+      'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      'marker-end': `url(#${marker})`, 'pointer-events': 'none', opacity: 0.9}, extra || {}), svg);
+  };
+  if (m.last && m.last.length > 1 && !m.robot) line(m.last, INK.last, 'ah-last');
+  if (m.hint) line(m.hint, INK.hint, 'ah-hint', {'stroke-dasharray': '10 8'});
+  if (m.robot) line([m.robot.from, m.robot.to], INK.robot, 'ah-robot',
+                    {'stroke-dasharray': '14 10', class: 'movearrow', 'stroke-width': 7});
+}
+
+function clickHole(h) {
+  const g = S.game, cur = currentPlayer();
+  if (!g || !cur) return;
+  const ball = g.position[h];
+  if (ball === cur.colour) {
+    ui.selected = ui.selected === h ? null : h;
+    ui.flash = '';
+  } else if (ui.selected !== null && h !== ui.selected) {
+    if (ball) { ui.flash = `hole ${h} is not empty`; render(); return; }
+    const path = (g.legal[ui.selected] || {})[h] || [ui.selected, h];
+    sendAnswer(path.join(' '));
+    ui.selected = null;
+    return;
+  }
+  render();
+}
+
+// ---- set-up -----------------------------------------------------------------------------
+function setupRows() {
+  if (!BOARD) return [];
+  if (BOARD.fixed_players) {
+    return BOARD.fixed_players.map((p) => ({colour: p.colour, triangle: p.triangle || '',
+                                            side: '', controller: p.controller || 'robot'}))
+      .filter((r) => r.triangle);
+  }
+  if (!ui.n) return [];
+  return BOARD.options[ui.n].map((o) => Object.assign({}, o,
+    {controller: ui.humans.has(o.colour) ? 'human' : 'robot'}));
+}
+function renderSetup() {
+  const fixed = !!BOARD.fixed_players;
+  show('setup-fixed', fixed);
+  show('setup-choose', !fixed);
+  if (fixed) {
+    const fl = clear($('fixed-list'));
+    for (const p of BOARD.fixed_players) {
+      const row = el('div', {class: 'row'}, fl);
+      swatch(p.colour, row);
+      el('div', {class: 'grow'}, row, `${p.name} (${p.colour})`);
+      el('span', {class: `tag ${p.controller || 'robot'}`}, row, cap(p.controller || 'robot'));
+    }
+  }
+  const counts = clear($('counts'));
+  for (const n of BOARD.counts) {
+    const b = el('button', {class: ui.n === n ? 'on' : ''}, counts, String(n));
+    b.onclick = () => { ui.n = n; ui.humans = new Set(defaultHumans(n)); render(); };
+  }
+  const cl = clear($('colours'));
+  const rows = setupRows();
+  if (!fixed) {
+    if (!ui.n) el('div', {class: 'muted', style: 'padding:8px 0'}, cl, 'Choose the number of players first.');
+    rows.forEach((r, i) => {
+      const row = el('div', {class: 'row'}, cl);
+      el('span', {class: 'muted', style: 'width:14px;font-weight:600'}, row, String(i + 1));
+      swatch(r.colour, row);
+      const t = el('div', {class: 'grow'}, row);
+      el('div', {style: 'font-weight:600'}, t, cap(r.colour));
+      el('div', {class: 'muted'}, t, `starts ${r.side}`);
+      const seg = el('div', {class: 'seg'}, row);
+      for (const c of ['robot', 'human']) {
+        const b = el('button', {class: r.controller === c ? 'on' : ''}, seg, cap(c));
+        b.onclick = () => {
+          if (c === 'human') ui.humans.add(r.colour); else ui.humans.delete(r.colour);
+          render();
+        };
+      }
+    });
+  }
+  const sum = $('summary');
+  if (fixed || ui.n) {
+    const hum = rows.filter((r) => r.controller === 'human').map((r) => r.colour);
+    const rob = rows.filter((r) => r.controller !== 'human').map((r) => r.colour);
+    sum.textContent = `${rows.length || (BOARD.fixed_players || []).length} players ` +
+      `(turn order: ${rows.map((r) => r.colour).join(', ')})\n` +
+      `human-controlled: ${hum.join(', ') || 'none'}\nrobot-controlled: ${rob.join(', ') || 'none'}`;
+    show(sum, true);
+  } else show(sum, false);
+  $('gobtn').disabled = !(fixed || ui.n) || ui.sending;
+  show('cancelsetup', S && S.phase !== 'setup');
+}
+function defaultHumans(n) {
+  // default: the robot plays the seat nearest to it (the first), humans the rest
+  return BOARD.options[n].slice(1).map((o) => o.colour);
+}
+async function startGame(action) {
+  ui.sending = true; render();
+  const body = action === 'resume' ? {action: 'resume'}
+             : BOARD.fixed_players ? {action: 'fixed'}
+             : {action: 'new', players: ui.n, humans: [...ui.humans]};
+  const j = await post('/api/start', body);
+  ui.sending = false;
+  const errEl = action === 'resume' ? $('resumeerr') : $('setuperr');
+  errEl.textContent = j.ok ? '' : (j.error || 'could not start');
+  if (j.ok) { ui.setupOpen = false; ui.selected = null; }
+  render();
+}
+
+// ---- answering --------------------------------------------------------------------------
+async function sendAnswer(text) {
+  if (!S || !S.prompt || ui.sending) return;
+  ui.sending = true; render();
+  await post('/api/answer', {id: S.prompt.id, text});
+  ui.sending = false;
+  render();
+}
+
+// ---- side panel -------------------------------------------------------------------------
+function renderPrompt() {
+  const p = S.prompt, card = $('prompt');
+  const playing = S.phase === 'playing' || S.phase === 'starting';
+  show(card, playing);
+  if (!playing) return;
+  const cur = currentPlayer();
+  card.style.setProperty('--sec', p ? (ACCENT[p.kind] || 'var(--blue)') : 'light-dark(var(--navy), var(--blue))');
+  card.classList.toggle('ask', !!p);
+  const sim = BOARD.mode === 'sim';
+  if (!p) {
+    $('ptitle').textContent = S.phase === 'starting' ? 'Starting…'
+      : S.robot ? (cur && cur.controller === 'human' ? `${sim ? 'Simulated robot' : 'Robot'} is making ${cur.colour}'s move`
+                                                     : `${cur ? cur.label : 'Robot'}: moving`)
+      : S.activity ? cap(S.activity) : cur && cur.controller === 'robot' ? `${cur.label} is thinking` : 'Working…';
+    $('ptext').textContent = S.stop_requested ? 'Stopping at the next question or turn…' : '';
+    show('pdetail', false); show('psel', false); clear($('pbuttons')); $('praw').textContent = '';
+    return;
+  }
+  $('ptitle').textContent = (cur && p.map ? `${cur.label}: ` : '') + p.title;
+  $('ptext').textContent = sim && p.map
+    ? 'Simulation: there is no physical board. Click one of your balls, then a hole.'
+    : (p.text || p.raw);
+  const detail = S.log.filter((l) => l.seq >= p.log_from && !['answer', 'hint'].includes(l.level))
+                      .map((l) => l.text).join('\n');
+  $('pdetail').textContent = detail;
+  show('pdetail', !!detail);
+  const sel = $('psel');
+  if (p.map && S.game && S.game.current_human) {
+    show(sel, true);
+    const n = ui.selected === null ? 0 : Object.keys(S.game.legal[ui.selected] || {}).length;
+    const h = S.hint && S.hint.turn === S.game.turn ? S.hint.path : null;
+    const hint = h ? ` Hint: ${h[0]} → ${h[h.length - 1]}` +
+      (h.length > 2 ? ` (jumps via ${h.slice(1, -1).join(', ')})` : '') + ', the green dashed arrow.' : '';
+    sel.textContent = ui.flash ? ui.flash
+      : ui.selected === null ? `Click one of your ${cur ? cur.colour : ''} balls on the map.` + hint
+      : `Ball ${ui.selected} selected: click a green dot (${n} legal) or any empty hole ` +
+        '(an illegal move is reported and can be forced). Click the ball again to cancel.';
+  } else show(sel, false);
+  const bs = clear($('pbuttons'));
+  for (const b of p.buttons) {
+    if (sim && p.map && b.answer === '') continue;   // "scan": nothing to scan in the simulator
+    const btn = el('button', {class: {primary: 'btn', danger: 'btn danger'}[b.style] || 'btn o'}, bs, b.label);
+    btn.disabled = ui.sending;
+    btn.onclick = () => sendAnswer(b.answer);
+  }
+  if (p.map && S.game && S.game.current_human) {
+    const hb = el('button', {class: 'btn o'}, bs, 'Hint');
+    hb.title = 'The greedy player\'s best moves (green dashed arrow on the map)';
+    hb.disabled = ui.sending;
+    hb.onclick = async () => { const j = await post('/api/hint'); if (!j.ok) ui.flash = j.error; render(); };
+  }
+  $('praw').textContent = 'console: ' + p.raw;
+}
+
+function renderActivity() {
+  const r = S.robot;
+  show('activity', !!r && S.phase === 'playing');
+  if (!r) return;
+  const st = r.stage || 'starting';
+  $('acttext').textContent = `moving ${r.from} → ${r.to}: ${st.toLowerCase().replace(/_/g, ' ')}` +
+    (r.attempt > 1 ? ` (attempt ${r.attempt})` : '');
+  const steps = clear($('actsteps'));
+  const i = STAGES.indexOf(st);
+  STAGES.forEach((s, k) => el('i', {class: i < 0 ? '' : k < i ? 'done' : k === i ? 'now' : '',
+                                    title: s}, steps));
+}
+
+function renderPlayers() {
+  const g = S.game;
+  show('players', !!g && !setupVisible());
+  if (!g) return;
+  $('playershead').textContent = `Players · move ${g.turn}` + (g.forced.length ? ` · ${g.forced.length} forced` : '');
+  const pl = clear($('plist'));
+  for (const p of g.players) {
+    const row = el('div', {class: 'row' + (p.name === g.current ? ' cur' : '')}, pl);
+    el('span', {style: 'width:12px'}, row, p.name === g.current ? '▶' : '');
+    swatch(p.colour, row);
+    const t = el('div', {class: 'grow'}, row);
+    el('div', {style: 'font-weight:600'}, t, cap(p.colour));
+    const bar = el('div', {class: 'bar', title: `${p.home} of 10 balls in the goal`}, t);
+    el('i', {style: `width:${p.home * 10}%;--c:${(COLOURS[p.colour] || ['#999'])[0]}`}, bar);
+    el('span', {class: 'muted', title: 'balls in the goal'}, row, `${p.home}/10`);
+    el('span', {class: `tag ${p.controller}`}, row, cap(p.controller));
+  }
+}
+
+function renderResult() {
+  const done = ['over', 'stopped', 'error'].includes(S.phase);
+  show('result', done && !setupVisible());
+  if (!done) return;
+  $('resulttitle').textContent = S.phase === 'over' ? 'Game over' : S.phase === 'stopped' ? 'Game stopped' : 'Problem';
+  $('resultmsg').textContent = S.message;
+  show('resumebtn', S.can_resume);
+}
+
+let logSeq = -1;
+function renderLog() {
+  const box = $('log');
+  const last = S.log.length ? S.log[S.log.length - 1].seq : 0;
+  if (last === logSeq) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  clear(box);
+  for (const l of S.log) el('div', {class: l.level || ''}, box, l.text);
+  if (atBottom || logSeq < 0) box.scrollTop = box.scrollHeight;
+  logSeq = last;
+  $('logpath').textContent = S.log_path ? `turn log: ${S.log_path}` : '';
+}
+
+function renderStatus() {
+  const st = $('status');
+  clear(st);
+  const g = S.game, cur = currentPlayer();
+  if (setupVisible()) { st.textContent = 'Set up a game: players and who controls each colour'; }
+  else if (S.phase === 'playing' && g) {
+    st.append('Move ' + g.turn + ' · turn: ');
+    el('b', {}, st, cur ? `${cap(cur.colour)} (${cur.controller})` : '-');
+    if (S.stop_requested) st.append(' · stopping…');
+  } else st.textContent = S.phase === 'starting' ? 'starting…' : (S.message || S.phase);
+  show('stopbtn', S.phase === 'playing' && !S.stop_requested);
+}
+
+function render() {
+  if (!BOARD || !S) return;
+  if (!['over', 'stopped', 'error'].includes(S.phase)) ui.setupOpen = false;
+  const g = S.game;
+  if (!(S.prompt && S.prompt.map && g && g.current_human)) { ui.selected = null; }
+  show('setup', setupVisible());
+  if (setupVisible()) renderSetup();
+  renderStatus(); renderPrompt(); renderActivity(); renderPlayers(); renderResult(); renderLog();
+  drawMap();
+}
+
+// ---- wiring -----------------------------------------------------------------------------
+$('idsbtn').classList.toggle('on', ui.showIds);
+$('idsbtn').onclick = () => {
+  ui.showIds = !ui.showIds; $('idsbtn').classList.toggle('on', ui.showIds);
+  localStorage.setItem('cc_ids', ui.showIds ? '1' : '0'); render();
+};
+$('rotbtn').onclick = () => { ui.rot = (ui.rot + 1) % 6; localStorage.setItem('cc_rot', ui.rot); render(); };
+$('gobtn').onclick = () => startGame('new');
+$('cancelsetup').onclick = () => { ui.setupOpen = false; render(); };
+$('allrobot').onclick = () => { ui.humans = new Set(); render(); };
+$('newbtn').onclick = () => { ui.setupOpen = true; $('setuperr').textContent = ''; render(); };
+$('resumebtn').onclick = () => startGame('resume');
+$('stopbtn').onclick = async () => {
+  if (confirm('Stop the game? It stops at the next question or turn; a running robot move finishes first.')) {
+    await post('/api/stop');
+  }
+};
+window.addEventListener('resize', () => drawMap());
+
+let lastPrompt = null;
+async function poll() {
+  let v = -1;
+  for (;;) {
+    try {
+      const r = await fetch(`/api/state?v=${v}`, {cache: 'no-store'});
+      if (!r.ok) throw new Error(r.status);
+      S = await r.json();
+      v = S.version;
+      show('conn', false);
+      const pid = S.prompt ? S.prompt.id : null;
+      if (pid !== lastPrompt) { ui.flash = ''; lastPrompt = pid; }
+      render();
+    } catch (e) {
+      show('conn', true);
+      v = -1;
+      await new Promise((res) => setTimeout(res, 1500));
+    }
+  }
+}
+(async function init() {
+  for (;;) {
+    try { BOARD = await (await fetch('/api/board')).json(); break; }
+    catch (e) { show('conn', true); await new Promise((res) => setTimeout(res, 1500)); }
+  }
+  const tag = $('modetag');
+  tag.textContent = BOARD.mode === 'sim' ? 'Simulation · no robot' : 'Live robot';
+  tag.classList.add(BOARD.mode === 'sim' ? 'sim' : 'robot');
+  show(tag, true);
+  if (BOARD.fixed_players) ui.n = BOARD.fixed_players.length;
+  else { ui.n = BOARD.counts[0]; ui.humans = new Set(defaultHumans(ui.n)); }
+  poll();
+})();
+</script>
+</body>
+</html>

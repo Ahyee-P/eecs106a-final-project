@@ -83,7 +83,9 @@ class Orchestrator:
         self.turn_log = []
 
     # ---- helpers ---------------------------------------------------------------------------
-    def _ask(self, prompt):
+    def _ask(self, prompt, kind='text'):
+        """Ask the operator. `kind` names the question for a UI (ui.KINDS: which buttons and
+        whether a move can be entered on the board map); the console ignores it."""
         ans = self.b.ask(prompt).strip()
         if ans.lower() in ('q', 'quit', 'stop'):
             raise Stop()
@@ -192,7 +194,7 @@ class Orchestrator:
                 return
             self.b.say(f'board differs from the start layout at {len(d)} hole(s): {fmt_diff(d)}')
             ans = self._ask('fix the board and press Enter to rescan, or type "accept" to play '
-                            'from the scanned layout > ')
+                            'from the scanned layout > ', kind='init_fix')
             if ans.lower() == 'accept':
                 g.state = scanned
                 return
@@ -255,12 +257,13 @@ class Orchestrator:
         pending = None                  # illegal move awaiting "force": (path, typed)
         pending_why = ''
         ans = self._ask(f'{p.label}, {p.start} -> {p.goal}: make your move on the '
-                        'board and press Enter, or type "from to" and the robot makes it > ')
+                        'board and press Enter, or type "from to" and the robot makes it > ',
+                        kind='move')
         while True:
             if ans.lower() == 'force':
                 if pending is None:
                     ans = self._ask('nothing to force: make your move and press Enter, or type '
-                                    '"from to" > ')
+                                    '"from to" > ', kind='move')
                     continue
                 path, typed = pending
                 self.b.say(f'forcing the illegal move {path[0]} -> {path[-1]} '
@@ -270,7 +273,8 @@ class Orchestrator:
                                                  why=pending_why)
                     if rec is None:
                         pending, after = None, None
-                        ans = self._ask('make your move and press Enter, or type "from to" > ')
+                        ans = self._ask('make your move and press Enter, or type "from to" > ',
+                                        kind='move')
                         continue
                     return rec
                 g.play(path, force=True)
@@ -287,28 +291,32 @@ class Orchestrator:
                         self.b.say(f'ILLEGAL MOVE {a} -> {b}: {why}')
                         pending, pending_why = (path, True), why
                         ans = self._ask('  -> type a legal move "from to"\n'
-                                        '  -> or type "force" to make this move anyway > ')
+                                        '  -> or type "force" to make this move anyway > ',
+                                        kind='illegal_typed')
                         continue
                     rec = self._typed_human_move(p, before, after, path, force=False)
                     if rec is not None:
                         return rec
                     after = None
-                    ans = self._ask('make your move and press Enter, or type "from to" > ')
+                    ans = self._ask('make your move and press Enter, or type "from to" > ',
+                                    kind='move')
                     continue
                 self.b.say(f'{a} -> {b} is not possible: {why}')
                 ans = self._ask('type the move again as "from to", or make it on the board '
-                                'and press Enter > ')
+                                'and press Enter > ', kind='not_possible')
                 continue
 
             after, unknown = self._scan(before)                     # made by hand: scan
             if after is None:
-                ans = self._ask('perception is off: type your move as "from to" > ')
+                ans = self._ask('perception is off: type your move as "from to" > ',
+                                kind='move_typed')
                 continue
             mv, why = g.rules.detect_move(before, after)
             if mv is None:
                 pending = None
                 ans = self._ask(f'could not read your move ({why}). Fix the board and press '
-                                'Enter to rescan, or type the move as "from to" > ')
+                                'Enter to rescan, or type the move as "from to" > ',
+                                kind='unreadable')
                 continue
             a, b, colour = mv
             ok, why = self._legality(p, before, a, b, colour=colour)
@@ -318,7 +326,7 @@ class Orchestrator:
                 return self._human_rec(path, typed=False, by='hand')
             self.b.say(f'ILLEGAL MOVE {a} -> {b}: {why}')
             pending, pending_why = ([a, b], False), why
-            ans = self._ask(self.PROMPT_ILLEGAL)
+            ans = self._ask(self.PROMPT_ILLEGAL, kind='illegal_hand')
 
     def _typed_human_move(self, p, before, after, path, force, why=''):
         """Carry out a typed human move. The robot makes it, unless a scan shows the ball was
@@ -330,7 +338,7 @@ class Orchestrator:
             after, _ = self._scan(before)
         if after is None:                                           # perception off: ask
             ans = self._ask(f'{a} -> {b}: press Enter and the robot makes it, or type "h" if you '
-                            'already moved it by hand > ')
+                            'already moved it by hand > ', kind='confirm_typed')
             by_hand = ans.lower() in ('h', 'hand')
         else:
             if not diff(g.rules.apply(before, [a, b]), after):
@@ -338,7 +346,7 @@ class Orchestrator:
             elif diff(before, after):
                 self.b.say('the board does not match the position before your move: '
                            f'{fmt_diff(diff(before, after))}')
-                self._ask('put the board back as it was and press Enter > ')
+                self._ask('put the board back as it was and press Enter > ', kind='put_back')
                 return None
             else:
                 by_hand = False
@@ -382,13 +390,13 @@ class Orchestrator:
             self.b.say(f'MoveBall {a}->{b} failed (code {res.code}): {res.message}')
             if res.holding:
                 self._ask('the robot is HOLDING the ball. Take it from the gripper, put it in '
-                          f'hole {b}, then press Enter > ')
+                          f'hole {b}, then press Enter > ', kind='holding')
                 return MoveResult(True, res.code, 'completed by hand', False), attempts
             if res.code in RETRY_SAFE and attempts == 1:
                 self.b.say('retrying once')
                 continue
             ans = self._ask(f'r = retry, d = I moved the ball {a}->{b} by hand, '
-                            'q = stop > ').lower()
+                            'q = stop > ', kind='move_failed').lower()
             if ans == 'd':
                 return MoveResult(True, res.code, 'completed by hand', False), attempts
 
@@ -422,7 +430,7 @@ class Orchestrator:
                 return 'ok' + (f' ({len(unknown)} unreadable)' if unknown else '')
             self.b.say(f'scan does not match the expected board: {fmt_diff(d)}')
         ans = self._ask('fix the board to match the expected position and press Enter, or type '
-                        '"accept" to continue from the scanned board > ')
+                        '"accept" to continue from the scanned board > ', kind='verify_fix')
         if ans.lower() == 'accept':
             self.game.state = scanned
             return f'accepted scan with {len(d)} difference(s)'

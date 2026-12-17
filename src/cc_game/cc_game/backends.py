@@ -108,6 +108,7 @@ class RosBackend(Console):
         self.verify_in_moveball = verify_in_moveball
         self.controller = controller
         self.home_pose = home_pose
+        self.on_stage = None            # callback(stage_name, attempt): MoveBall feedback (UI)
         if not self.move_client.wait_for_server(timeout_sec=10.0):
             raise RuntimeError('/cc/move_ball not available: start `ros2 launch cc_bringup '
                                'game.launch.py` (or `ros2 run cc_motion move_ball`)')
@@ -155,6 +156,8 @@ class RosBackend(Console):
             f = msg.feedback
             print(f'  [{f.stage_name}]' + (f' attempt {f.attempt}' if f.attempt > 1 else ''),
                   flush=True)
+            if self.on_stage is not None:
+                self.on_stage(f.stage_name, int(f.attempt))
 
         t0 = time.monotonic()
         gh = self._wait(self.move_client.send_goal_async(goal, feedback_callback=fb), 10.0)

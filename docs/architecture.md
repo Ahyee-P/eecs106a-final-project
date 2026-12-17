@@ -255,6 +255,13 @@ fit: 1.14 mm RMS left after correction (7 holes, 2026-12-08); the played game ra
   on the start hole, the end hole empty).
 * **Robot turns.** Greedy move, MoveBall, check scan; failures retry once or ask the
   operator (details in `cc_game/orchestrator.py`).
+* **Browser UI** (`play --ui`, `cc_game/ui.py` + `cc_game/web/index.html`, Python standard
+  library only). The orchestrator is unchanged: every operator question carries a `kind`
+  (`ui.KINDS`: which buttons, whether a move can be clicked on the map); `UiBackend` wraps the
+  Sim / ROS backend and sends the questions to the page instead of the terminal, and records
+  scans, MoveBall stages (`RosBackend.on_stage`) and messages; `UiOrchestrator` publishes the
+  position, legal moves and scan flags after every step. The page long-polls `/api/state`.
+  POSTs must be JSON from the same origin (another web site cannot press the buttons).
 
 ## 8. Configuration reference (`src/cc_bringup/config/`)
 
