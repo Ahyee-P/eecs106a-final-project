@@ -8,7 +8,7 @@ above a hole); the baseline trajectory controller is the one used on the robot.
 
 EECS/ME C106A/206A, UC Berkeley, Fall 2026.
 
-## Status (2026-12-13, after Session 3)
+## Status (2026-12-17)
 
 * **A full game was played on the robot:** 88 turns, all 44 robot moves succeeded on the first
   attempt (16 of them multi-hop jumps), every human move was read by the camera.
@@ -25,17 +25,30 @@ EECS/ME C106A/206A, UC Berkeley, Fall 2026.
 Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results.md) (game,
 baseline) and [docs/sessions/session3_results.md](docs/sessions/session3_results.md) (MPC).
 
-### Game changes after Session 3 (offline, not yet run on the robot)
+## Since the demo (2026-12-10/11)
 
-* **Multiplayer:** `play` asks for 2, 3, 4 or 6 players, then which colours are
-  human-controlled (`none` = all robot), shows the summary and starts on `go`; black is used
-  only with 6. Balls of colours nobody plays are fixed obstacles, and scan changes on them
-  are ignored. Human moves are made by hand (scanned) or typed `from to` (the robot makes
-  them). See [architecture §7b](docs/architecture.md#7b-the-game-cc_game).
-* **Legality check:** an illegal human move is reported. The human puts it right, types a
-  legal move, or types `force` to let it stand (logged).
+The demo showed a 2-player game (one human, one robot) driven from the terminal, with an
+illegal human move only reported as an error. The course staff's feedback: the 40 mm balls made
+the precision less impressive than it is, the terminal play loop is not exciting, and the most
+valuable next steps are robustness, in particular **cheat detection where the robot undoes the
+cheat** instead of just erroring, and robustness on the vision side. Since then:
 
-### Decisions worth knowing
+| What | Where | Tested |
+|---|---|---|
+| **MPC on the robot** (Session 3, 2026-12-13): 33 Hz retune, 40 / 40 MPC segments with no aborts, 12.3 ms mean solves, 7–15× lower peak jerk than the baseline (see Status) | `cc_mpc`, [mpc_design.md](docs/mpc_design.md#robot-results-session-3-2026-12-13) | robot |
+| **Multiplayer**: 2, 3, 4 or 6 players in the standard seatings, any colours human- or robot-controlled (`none` = the robot plays every colour), a summary and `go` before the start; black only with 6. Balls of colours nobody plays stay on the board as fixed obstacles | `play`, `players.py`, [architecture §7b](docs/architecture.md#7b-the-game-cc_game) | simulation |
+| **Typed moves made by the robot**: a human can type `from to` (or click it in the UI) and the robot moves the ball; a scan tells whether it was already made by hand | `orchestrator.py` | simulation |
+| **Legality check**: every human move is checked against the rules and an illegal one is reported with the reason. The human then puts it right, has **the robot put the ball back** (`undo`), types a legal move (the robot puts the ball back and makes it), or `force`s it (logged as forced) | `orchestrator.py` | simulation |
+| **Cheat detection and the robot's undo**: another player's ball moved (out of turn), a fixed obstacle moved, more than one ball moved, a ball added or taken off, the board touched during the robot's move. A change that is not a single move is confirmed by a second scan before anybody is accused. `undo` plans the moves that restore the position (each into an empty hole; swapped balls go through a free hole), makes them, asks the human only to add or remove balls, and checks with a scan. Every violation is logged with the turn (`cheats`: kinds, detail, how it was resolved) | `cheats.py`, `orchestrator.py`, [architecture §7b](docs/architecture.md#7b-the-game-cc_game) | simulation: unit tests and a fuzz run of ~800 random cheats in 40 games, all restored |
+| **Vision robustness in the game**: single-scan flicker on obstacle balls ignored (Session 2), an obstacle counts as moved only when two scans in a row agree; a misread obstacle can be dismissed as a camera error (`ignore`) | `orchestrator.py`, `game.yaml` → `detect_obstacle_moves` | simulation |
+| **Browser UI** (`play --ui`): set-up by buttons, a live colour map of the board (last move, the robot's move in progress, unreadable holes and scan disagreements), moves by clicking a ball and a hole, every operator question as buttons (including *Robot puts it back*), hints (the greedy player's best move), stop and resume | `ui.py`, `web/index.html`, [user guide §4a](docs/user_guide.md#4a-robot-nodes-and-the-game-need-gamelaunchpy-in-t2) | simulation |
+| **A simulated game on any computer**: the browser UI with a simulated robot and camera, no ROS, no robot (`python tools/play_sim.py`) | `tools/play_sim.py` | runs offline |
+
+Everything after Session 3 is tested offline only (`python3 -m pytest src/cc_game/test`, 101
+tests); the next lab session should run a game with the UI, a 3- or 4-player game, and each
+kind of cheat with the robot undoing it (open item 4).
+
+## Decisions worth knowing
 
 * **Every move re-registers the board** (`motion.yaml` → `move_ball.reregister_each_move`), so
   a board moved *between* moves is followed. It must not move *during* a move or a touch
@@ -52,7 +65,7 @@ baseline) and [docs/sessions/session3_results.md](docs/sessions/session3_results
   with the board elsewhere; `git show 6c626f3`). Redo it (`check_registration --save`, board
   clamped) at the start of any new session.
 
-### Open items
+## Open items
 
 1. **MPC vs baseline accuracy:** `move_ball` and `mpc_controller` correct the kinematic model
    with tool0 poses taken at different places, so their hole axes differ by 2–3 mm (once 5–8 mm).
@@ -63,9 +76,10 @@ baseline) and [docs/sessions/session3_results.md](docs/sessions/session3_results
    with its calibration check passing. Ask the lab staff before running moves on it.
 3. `gripper.yaml`: confirm the jaw direction (checklist A4b) and remove `jaw_axis_in_tool0_deg`
    from `unverified`. The game ran at 0° with no finger collisions.
-4. **Multiplayer and the legality check on the robot:** tested in simulation only.
+4. **Multiplayer, the legality check, cheat detection and the robot undo on the robot:**
+   tested in simulation only.
 
-### Tried, didn't work
+## Tried, didn't work
 
 * **MPC at 50 Hz on the robot (Session 2):** one BLAS thread and RViz off still left ~16 ms mean
   solves and 4 missed 30 ms deadlines per segment. Fixed by the 33 Hz retune (Session 3).

@@ -39,6 +39,9 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
 
 _SCAN = ('I moved a ball: scan', '', 'primary')
 _FORCE = ('Force this move', 'force', 'danger')
+_UNDO = ('Robot puts it back', 'undo', '')
+_FIXED = ('I fixed it: scan again', '', 'primary')
+_IGNORE = ('Camera is wrong: ignore', 'ignore', '')
 # Every question the orchestrator asks (Orchestrator._ask kind=...): title, what to do, whether
 # a move can be entered on the map, and the buttons (label, answer sent, style).
 KINDS = {
@@ -69,9 +72,27 @@ KINDS = {
     'illegal_hand': dict(
         title='Illegal move',
         text='That move breaks the rules (see above). Put the ball back, make a legal move and '
-             'scan again; or enter a legal move on the map (the robot makes it); or force this '
-             'one (it is logged as forced).',
-        map=True, buttons=[('I fixed it: scan again', '', 'primary'), _FORCE]),
+             'scan again; or let the robot put the ball back; or enter a legal move on the map '
+             '(the robot puts the ball back and makes it); or force this one (it is logged as '
+             'forced).',
+        map=True, buttons=[_FIXED, _UNDO, _FORCE]),
+    'board_changed': dict(
+        title='Board changed',
+        text='The board changed by more than one legal move (see above). Put it back and make '
+             'one legal move, then scan; or let the robot put it back; or enter a legal move '
+             'on the map (the robot puts the board back and makes it).',
+        map=True, buttons=[_FIXED, _UNDO]),
+    'obstacle_moved': dict(
+        title='Fixed obstacle moved',
+        text='A ball of a colour nobody plays moved (see above). Put it back and scan, let the '
+             'robot put it back, or enter a legal move on the map. If the camera is wrong and '
+             'nothing moved, ignore it.',
+        map=True, buttons=[_FIXED, _UNDO, _IGNORE]),
+    'restore_by_hand': dict(
+        title='The robot needs a hand',
+        text='The robot cannot add or remove balls (see above). Do that, then continue: the '
+             'robot checks the board and finishes the rest.',
+        map=False, buttons=[('Done', '', 'primary')]),
     'confirm_typed': dict(
         title='Who moves the ball?',
         text='Perception is off. Should the robot make this move, or did you already make it?',
@@ -80,8 +101,9 @@ KINDS = {
     'put_back': dict(
         title='Board changed',
         text='The board does not match the position before your move (see above). Put it back '
-             'as it was.',
-        map=False, buttons=[('Done: the board is back', '', 'primary')]),
+             'as it was, or let the robot put it back and then make your move.',
+        map=False, buttons=[('Done: the board is back', '', 'primary'),
+                            ('Robot puts it back and moves', 'undo', '')]),
     'init_fix': dict(
         title='Board differs from the start layout',
         text='Outlined holes differ (see above). Fix the board and rescan, or play from the '
@@ -91,9 +113,17 @@ KINDS = {
     'verify_fix': dict(
         title='Board does not match',
         text='After the move the camera does not see the expected board (outlined holes). Fix '
-             'the board to match the map, or continue from what the camera sees.',
-        map=False, buttons=[('Board fixed: continue', '', 'primary'),
+             'the board to match the map, let the robot put it right, or continue from what '
+             'the camera sees.',
+        map=False, buttons=[('Board fixed: continue', '', 'primary'), _UNDO,
                             ('Accept the scan', 'accept', '')]),
+    'verify_obstacle': dict(
+        title='Board does not match',
+        text='After the move the camera does not see the expected board (outlined holes), and '
+             'a fixed obstacle seems to have moved. Fix the board, let the robot put it right, '
+             'accept the scan, or ignore the obstacle if the camera is wrong.',
+        map=False, buttons=[('Board fixed: continue', '', 'primary'), _UNDO,
+                            ('Accept the scan', 'accept', ''), _IGNORE]),
     'holding': dict(
         title='Robot is holding the ball',
         text='Take the ball from the gripper and put it in the target hole (arrow on the map).',

@@ -222,7 +222,9 @@ const INK = {last: '#d9822b', robot: '#14203f', hint: '#1f9d74', bad: '#e4572e',
              sel: '#14203f'};
 // prompt kinds that need attention get a red / amber accent (the report's colours)
 const ACCENT = {illegal_typed: 'var(--red)', illegal_hand: 'var(--red)', move_failed: 'var(--red)',
-                holding: 'var(--red)', verify_fix: 'var(--amber)', init_fix: 'var(--amber)',
+                holding: 'var(--red)', board_changed: 'var(--red)', obstacle_moved: 'var(--red)',
+                verify_fix: 'var(--amber)', verify_obstacle: 'var(--amber)',
+                restore_by_hand: 'var(--amber)', init_fix: 'var(--amber)',
                 put_back: 'var(--amber)', unreadable: 'var(--amber)', not_possible: 'var(--amber)'};
 
 let BOARD = null;          // /api/board

@@ -208,3 +208,11 @@ def test_scan_flags_show_disagreement(board):
     assert hub.game['scan']['disagree'] == {str(red): ['red', None]}
     hub.set_robot({'from': 1, 'to': 2, 'stage': 'x', 'attempt': 1})
     assert hub.game['scan']['disagree'] == {}
+
+
+def test_violation_prompts_offer_the_robot_undo():
+    answers = {k: [b[1] for b in v['buttons']] for k, v in ui.KINDS.items()}
+    assert answers['illegal_hand'] == ['', 'undo', 'force']     # fix / robot fixes / force
+    for k in ('board_changed', 'obstacle_moved', 'put_back', 'verify_fix', 'verify_obstacle'):
+        assert 'undo' in answers[k]
+    assert 'ignore' in answers['obstacle_moved'] and 'ignore' in answers['verify_obstacle']

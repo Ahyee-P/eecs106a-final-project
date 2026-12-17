@@ -24,5 +24,7 @@ seed: 0                         # greedy tie-break seed
 orchestrator:
   scan_retries: 2               # rescans while holes are unreadable, before using the last scan
   verify_robot_moves: true      # scan after every robot move and compare with the expected board
+  detect_obstacle_moves: true   # a fixed obstacle ball seen moved (in two scans) is a violation;
+                                # false = every scan change on them is ignored as flicker
   scan_frames: 0                # frames fused per scan (0 = perception.yaml default)
   home_pose: scan_full          # named pose the arm waits in (also the scan pose)

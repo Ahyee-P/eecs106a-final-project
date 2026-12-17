@@ -18,7 +18,7 @@ as of the end of Session 2 (2026-12-09).
 | `cc_perception` | ament_python | `board_scan` node (`/cc/scan_board`): per-hole empty / colour from the scan image; `perception_offline` (calibrate / evaluate on labelled frames) |
 | `cc_motion` | ament_python | `move_ball` node (MoveBall, GoToNamedPose, safety stop), board-relative planner, gripper back-ends (URCap socket / toggle), `cc` test CLI |
 | `cc_mpc` | ament_python | `mpc_controller` node (`/cc/mpc_segment`), LTV-MPC, own ADMM QP solver, safety layer, `mpc_sim` (offline comparison with the baseline). Design: [mpc_design.md](mpc_design.md) |
-| `cc_game` | ament_python | Rules, players (human / robot / greedy AI), orchestrator, `play` (robot or terminal), `simulate` |
+| `cc_game` | ament_python | Rules, players (human / robot / greedy AI), orchestrator, cheat detection and the robot's undo (`cheats.py`), `play` (robot, terminal or browser UI), `simulate` |
 
 Tests: every package has pure-logic unit tests that run without ROS (`python3 -m pytest
 src/<package>/test`); the ROS nodes' sequencing is tested with stand-ins for rclpy.
@@ -241,20 +241,41 @@ fit: 1.14 mm RMS left after correction (7 holes, 2026-12-08); the played game ra
 * **Balls nobody plays.** At start-up, balls of colours no player plays (for example the
   four unused star points' balls in a 2-player game) are taken from the scan as fixed
   obstacles: the rules see those holes as occupied (no move lands there, balls may jump over
-  them) and every later scan change on them is ignored as a misread. With 6 players every
-  colour is in play and every change counts.
+  them). A change on one of them seen in a single scan (one vanishes, or one appears) is
+  ignored as a misread (Session 2 flicker). An obstacle ball that left one hole and appeared
+  in another, in two scans in a row, counts as moved: a violation (below).
+  `game.yaml` → `orchestrator.detect_obstacle_moves: false` ignores every change on them, as
+  before. With 6 players every colour is in play and every change counts.
 * **Human turns.** The human either moves a ball by hand and presses Enter (scan, then the
   one ball that moved is found from the difference), or types `from to` and the robot makes
   the move (MoveBall and a check scan). If a scan shows the typed move was already made by
   hand, it is only recorded.
 * **Legality.** Every human move is checked against the rules (step, or a chain of jumps
   over single balls; a piece in its goal triangle stays there). An illegal move is reported
-  with the reason. The human then puts the ball back and moves again, types a legal move, or
-  types `force` to let the illegal move stand; the game continues from it and the turn log
-  marks it `forced` with the reason. A forced move must still be physically possible (a ball
-  on the start hole, the end hole empty).
+  with the reason. The human then puts the ball back and moves again, types `undo` (**the
+  robot puts the ball back**, then the human moves again), types a legal move (the robot puts
+  the ball back and makes the typed move), or types `force` to let the illegal move stand;
+  the game continues from it and the turn log marks it `forced` with the reason. A forced
+  move must still be physically possible (a ball on the start hole, the end hole empty).
+* **Cheat detection** (`cc_game/cheats.py`). Every scan on a human turn is explained as ball
+  moves (same colour left one hole, appeared in another; nearest pairs), balls added and
+  balls taken off, and checked for these violations: an illegal move of the player's own
+  ball; another player's ball moved (out of turn); a fixed obstacle moved; more than one
+  ball moved; a ball added or taken off; and, in the check scan after a robot move, changes
+  away from the robot's own two holes (the board touched during the robot's move; a robot
+  misplacement is not counted). A change that is not a single move is confirmed by a second
+  scan before anybody is accused (scans that disagree ask for a fix or a typed move). On a
+  violation the human puts the board right, or types `undo`: the robot works out the moves
+  that restore the position (`plan_restore`: each lands in an empty hole; two swapped balls
+  go via a free hole), makes them, asks the human to take off added balls and put back
+  missing ones (it cannot), then checks with a scan (up to three rounds). Only an illegal
+  move of a single ball can be forced. A moved obstacle can be called a camera error
+  (`ignore`: that change is ignored for the rest of the game). Each turn's violations are
+  logged in its record as `cheats: [{kinds, detail, resolution}]` (resolution: undone by the
+  robot, put back / right by hand, forced, ignored, accepted, unresolved).
 * **Robot turns.** Greedy move, MoveBall, check scan; failures retry once or ask the
-  operator (details in `cc_game/orchestrator.py`).
+  operator. A check scan that does not match: fix it by hand, `undo` (the robot puts the
+  board right), or accept the scan (details in `cc_game/orchestrator.py`).
 * **Browser UI** (`play --ui`, `cc_game/ui.py` + `cc_game/web/index.html`, Python standard
   library only). The orchestrator is unchanged: every operator question carries a `kind`
   (`ui.KINDS`: which buttons, whether a move can be clicked on the map); `UiBackend` wraps the

@@ -17,7 +17,9 @@ black only with 6 players.
 At any prompt: q = stop safely. A human move is made on the board and confirmed with Enter
 (the robot scans and works out what changed), or typed as "from to" (hole ids, see
 `ros2 run cc_tools layouts --show empty --ids`) and the robot makes it. An illegal move is
-reported; put it right, or type "force" to let it stand. Hints: type "hint".
+reported; put it right, type "undo" (the robot puts it back), or type "force" to let it
+stand. Other violations (another player's ball or an obstacle moved, several balls moved,
+balls added or taken off) are reported too; put them right or type "undo". Hints: "hint".
 Without ROS, from the repo root:
     PYTHONPATH=src/cc_board:src/cc_tools:src/cc_game python3 -m cc_game.play --sim
 """
