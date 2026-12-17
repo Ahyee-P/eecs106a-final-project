@@ -25,6 +25,16 @@ EECS/ME C106A/206A, UC Berkeley, Fall 2026.
 Full results: [docs/sessions/session2_results.md](docs/sessions/session2_results.md) (game,
 baseline) and [docs/sessions/session3_results.md](docs/sessions/session3_results.md) (MPC).
 
+### Game changes after Session 3 (offline, not yet run on the robot)
+
+* **Multiplayer:** `play` asks for 2, 3, 4 or 6 players, then which colours are
+  human-controlled (`none` = all robot), shows the summary and starts on `go`; black is used
+  only with 6. Balls of colours nobody plays are fixed obstacles, and scan changes on them
+  are ignored. Human moves are made by hand (scanned) or typed `from to` (the robot makes
+  them). See [architecture §7b](docs/architecture.md#7b-the-game-cc_game).
+* **Legality check:** an illegal human move is reported. The human puts it right, types a
+  legal move, or types `force` to let it stand (logged).
+
 ### Decisions worth knowing
 
 * **Every move re-registers the board** (`motion.yaml` → `move_ball.reregister_each_move`), so
@@ -53,6 +63,7 @@ baseline) and [docs/sessions/session3_results.md](docs/sessions/session3_results
    with its calibration check passing. Ask the lab staff before running moves on it.
 3. `gripper.yaml`: confirm the jaw direction (checklist A4b) and remove `jaw_axis_in_tool0_deg`
    from `unverified`. The game ran at 0° with no finger collisions.
+4. **Multiplayer and the legality check on the robot:** tested in simulation only.
 
 ### Tried, didn't work
 
@@ -84,7 +95,7 @@ ros2 launch cc_bringup game.launch.py
   board_scan        /cc/scan_board                        per-hole empty / colour
   move_ball         /cc/move_ball, /cc/go_to_named_pose   pick-and-place, board-relative
   mpc_controller    /cc/mpc_segment                       precision segments (optional)
-ros2 run cc_game play                                     the game (human vs robot)
+ros2 run cc_game play                                     the game (asks: 2/3/4/6 players)
 ros2 run cc_motion cc move 60 64                          one move, for testing
 python3 tools/export_session_data.py                      zip of bags/ results (no raw bags)
 ```

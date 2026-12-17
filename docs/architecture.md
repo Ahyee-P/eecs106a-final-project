@@ -226,6 +226,36 @@ fit: 1.14 mm RMS left after correction (7 holes, 2026-12-08); the played game ra
   along the board normal to 12 cm, across, and down. Joint moves over 150° are refused.
   Nothing else (self-collision, camera, cables, obstacles) is checked.
 
+## 7b. The game (`cc_game`)
+
+* **Players.** `play` asks for the total number of players (2, 3, 4 or 6; 5 has no standard
+  seating), then which of that game's colours are human-controlled (or `none`: the robot plays
+  every colour); every other colour is robot-controlled. It prints a summary and waits for
+  `go`. Players are named by colour (`green (human)`). Turn order is counter-clockwise from
+  `first_triangle` (`tri_150`, near the robot) in the standard seatings: 2 = opposite points,
+  3 = alternate points, 4 = two opposite pairs, 6 = all. Each seat plays the colour that starts
+  in its star point on the real board (`session_layouts.yaml` → `start_colours`): 2 players
+  blue / red, 3 blue / yellow / white, 4 blue / green / red / white, 6 all including black.
+  Black (black ball in a black insert, the hardest case for the camera) is used only with 6
+  players. `--config` with an explicit `players` list skips the prompt.
+* **Balls nobody plays.** At start-up, balls of colours no player plays (for example the
+  four unused star points' balls in a 2-player game) are taken from the scan as fixed
+  obstacles: the rules see those holes as occupied (no move lands there, balls may jump over
+  them) and every later scan change on them is ignored as a misread. With 6 players every
+  colour is in play and every change counts.
+* **Human turns.** The human either moves a ball by hand and presses Enter (scan, then the
+  one ball that moved is found from the difference), or types `from to` and the robot makes
+  the move (MoveBall and a check scan). If a scan shows the typed move was already made by
+  hand, it is only recorded.
+* **Legality.** Every human move is checked against the rules (step, or a chain of jumps
+  over single balls; a piece in its goal triangle stays there). An illegal move is reported
+  with the reason. The human then puts the ball back and moves again, types a legal move, or
+  types `force` to let the illegal move stand; the game continues from it and the turn log
+  marks it `forced` with the reason. A forced move must still be physically possible (a ball
+  on the start hole, the end hole empty).
+* **Robot turns.** Greedy move, MoveBall, check scan; failures retry once or ask the
+  operator (details in `cc_game/orchestrator.py`).
+
 ## 8. Configuration reference (`src/cc_bringup/config/`)
 
 | File | Contents |
@@ -237,7 +267,7 @@ fit: 1.14 mm RMS left after correction (7 holes, 2026-12-08); the played game ra
 | `motion.yaml` | grasp clearance and heights, safety margins, handoff/transit heights, `go_to_pose` limits, `move_ball` (gripper back-end, controller per segment, speeds, retries, return pose) |
 | `mpc.yaml` | MPC weights, limits, funnel, solver; safety-layer limits; node rates and checks |
 | `trials.yaml` | out-and-back move pairs for `cc sequence` |
-| `game.yaml` | players, colours, seating, rules options, orchestrator settings |
+| `game.yaml` | `first_triangle`, rules options, orchestrator settings; a `players` list used only with `play --config` (by default `play` asks, §7b) |
 | `perception.yaml` | camera topics, hole-feature settings, calibration options, label corrections |
 | `perception_model.yaml` | **written by `perception_offline calibrate`**: occupancy discriminant and colour classes |
 | `placement.yaml` | reach band (r_min/r_max), yaw tolerance (Matt's placement-check design) |
